@@ -70,15 +70,26 @@ describe("KeywordResearchProService", () => {
               type: "organic",
               rank_group: 1,
               title: "How to do a Local SEO Audit",
-              url: "https://example.com/local-seo-audit",
-              domain: "example.com",
+              url: "https://google.com/goto?url=CAES_token",
+              domain: "google.com",
+              breadcrumb: "https://lowda-blog.com › local-seo-audit",
+              website_name: "LowDA Blog",
             },
             {
               type: "organic",
               rank_group: 2,
-              title: "Community checklist",
+              title: "Best Practices from Enterprise Hub",
+              url: "https://alibaba.com/enterprise-guide",
+              domain: "alibaba.com",
+              website_name: "Alibaba",
+            },
+            {
+              type: "organic",
+              rank_group: 3,
+              title: "Community checklist discussion",
               url: "https://www.reddit.com/r/seo/local-audit",
               domain: "www.reddit.com",
+              website_name: "Reddit",
             },
           ],
         });
@@ -86,7 +97,13 @@ describe("KeywordResearchProService", () => {
     );
   });
 
-  it("populates Discover metrics alongside KGR in basic mode without calling backlinks", async () => {
+  it("resolves google.com wrapper domains, fetches DA via bulkRanks, and marks forums + low-DA as weak in basic mode", async () => {
+    mocks.bulkRanks.mockResolvedValue([
+      { target: "lowda-blog.com", rank: 12 },
+      { target: "alibaba.com", rank: 86 },
+      { target: "reddit.com", rank: 95 },
+    ]);
+
     const result = await KeywordResearchProService.research(
       {
         projectId: "proj-1",
@@ -99,47 +116,95 @@ describe("KeywordResearchProService", () => {
       customer,
     );
 
-    expect(mocks.bulkRanks).not.toHaveBeenCalled();
-    expect(result.locationCode).toBe(2840);
-    expect(result.languageCode).toBe("en");
+    expect(mocks.bulkRanks).toHaveBeenCalledTimes(1);
+    expect(mocks.bulkBacklinks).not.toHaveBeenCalled();
+    expect(result.methodologyVersion).toBe("krp-v2");
     expect(result.rows).toHaveLength(1);
     expect(result.rows[0]).toMatchObject({
       keyword: "local seo audit",
       searchVolume: 180,
-      trend: [
-        { year: 2026, month: 1, searchVolume: 150 },
-        { year: 2026, month: 2, searchVolume: 180 },
-      ],
-      cpc: 4.5,
-      competition: 0.37,
-      keywordDifficulty: 24,
-      intent: "commercial",
       allintitleCount: 18,
       kgr: 0.1,
       titleMatches: 1,
-      weakSerpCount: 1,
+      // lowda-blog.com (DA 12 <= 25) + reddit.com (forum) = 2 weak spots;
+      // alibaba.com (DA 86, despite no exact title match) is NOT marked weak!
+      weakSerpCount: 2,
+      medianDomainRank: 86,
       linkScore: null,
       serpStatus: "ready",
     });
+
+    expect(result.rows[0].competitors[0]).toMatchObject({
+      domain: "lowda-blog.com",
+      websiteName: "LowDA Blog",
+      url: "https://lowda-blog.com",
+      domainRank: 12,
+      isWeak: true,
+      weakReasons: ["low_da"],
+    });
+    expect(result.rows[0].competitors[1]).toMatchObject({
+      domain: "alibaba.com",
+      domainRank: 86,
+      exactTitleMatch: false,
+      isWeak: false,
+      weakReasons: [],
+    });
+    expect(result.rows[0].competitors[2]).toMatchObject({
+      domain: "reddit.com",
+      domainRank: 95,
+      isWeak: true,
+      weakReasons: ["forum"],
+    });
   });
 
-  it("enriches competitors and link scores in full + backlinks mode", async () => {
+  it("enriches competitors, subdomain root DA fallback, and link difficulty in full + backlinks mode", async () => {
+    mocks.serpCompetition.mockImplementation(
+      ({ keyword }: { keyword: string }) => {
+        if (keyword.startsWith("allintitle:")) {
+          return Promise.resolve({ items: [], seResultsCount: 18 });
+        }
+        return Promise.resolve({
+          seResultsCount: 1000,
+          items: [
+            {
+              type: "organic",
+              rank_group: 1,
+              title: "How to do a Local SEO Audit",
+              url: "https://blogs.example.com/local-seo-audit",
+              domain: "blogs.example.com",
+            },
+            {
+              type: "organic",
+              rank_group: 2,
+              title: "Community checklist",
+              url: "https://www.reddit.com/r/seo/local-audit",
+              domain: "www.reddit.com",
+            },
+          ],
+        });
+      },
+    );
+
     mocks.bulkRanks.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", rank: 18 },
+      { target: "https://blogs.example.com/local-seo-audit", rank: 18 },
+      { target: "blogs.example.com", rank: 0 },
       { target: "example.com", rank: 28 },
       { target: "https://www.reddit.com/r/seo/local-audit", rank: 12 },
       { target: "reddit.com", rank: 92 },
     ]);
     mocks.bulkBacklinks.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", backlinks: 14 },
+      { target: "https://blogs.example.com/local-seo-audit", backlinks: 14 },
       { target: "https://www.reddit.com/r/seo/local-audit", backlinks: 2 },
     ]);
     mocks.bulkSpamScores.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", spam_score: 5 },
+      { target: "https://blogs.example.com/local-seo-audit", spam_score: 5 },
       { target: "https://www.reddit.com/r/seo/local-audit", spam_score: 10 },
     ]);
     mocks.bulkReferringDomains.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", referring_domains: 6 },
+      {
+        target: "https://blogs.example.com/local-seo-audit",
+        referring_domains: 6,
+      },
       {
         target: "https://www.reddit.com/r/seo/local-audit",
         referring_domains: 1,
@@ -174,14 +239,14 @@ describe("KeywordResearchProService", () => {
     });
   });
 
-  it("supports staged overview -> SERP chunk (with transient retry/partial fallback) -> backlinks", async () => {
+  it("supports staged overview -> SERP chunk (with transient retry/partial fallback) -> basic DA enrichment", async () => {
     const overview = await KeywordResearchProService.researchOverview(
       {
         projectId: "proj-1",
         keywords: ["local seo audit"],
         locationCode: 2840,
         languageCode: "en",
-        mode: "full",
+        mode: "basic",
         billingMode: "standard",
       },
       customer,
@@ -189,13 +254,9 @@ describe("KeywordResearchProService", () => {
 
     expect(overview.rows[0]).toMatchObject({
       keyword: "local seo audit",
-      searchVolume: 180,
-      cpc: 4.5,
-      intent: "commercial",
       serpStatus: "pending",
     });
 
-    // Simulate transient Internal SE Server Error on allintitle twice, while regular SERP succeeds on retry
     let regularAttempts = 0;
     mocks.serpCompetition.mockImplementation(
       ({ keyword }: { keyword: string }) => {
@@ -249,36 +310,29 @@ describe("KeywordResearchProService", () => {
     });
     expect(chunk[0].competitors).toHaveLength(1);
 
-    mocks.bulkRanks.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", rank: 20 },
-      { target: "example.com", rank: 30 },
-    ]);
-    mocks.bulkBacklinks.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", backlinks: 10 },
-    ]);
-    mocks.bulkSpamScores.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", spam_score: 4 },
-    ]);
-    mocks.bulkReferringDomains.mockResolvedValue([
-      { target: "https://example.com/local-seo-audit", referring_domains: 5 },
-    ]);
+    mocks.bulkRanks.mockResolvedValue([{ target: "example.com", rank: 14 }]);
 
     const enriched = await KeywordResearchProService.enrichBacklinks(
       {
         projectId: "proj-1",
+        mode: "basic",
         billingMode: "standard",
         rows: [
           {
             keyword: "local seo audit",
-            contentScore: 70,
+            kgr: null,
+            keywordDifficulty: 24,
+            contentScore: 30,
             weakSerpCount: 0,
             competitors: chunk[0].competitors.map((c) => ({
               position: c.position,
               title: c.title,
+              websiteName: c.websiteName,
               url: c.url,
               domain: c.domain,
               exactTitleMatch: c.exactTitleMatch,
               isWeak: c.isWeak,
+              weakReasons: c.weakReasons,
             })),
           },
         ],
@@ -286,13 +340,14 @@ describe("KeywordResearchProService", () => {
       customer,
     );
 
-    expect(enriched[0].linkScore).toEqual(expect.any(Number));
+    expect(mocks.bulkBacklinks).not.toHaveBeenCalled();
+    expect(enriched[0].linkScore).toBeNull();
+    expect(enriched[0].medianDomainRank).toBe(14);
+    expect(enriched[0].weakSerpCount).toBe(1);
     expect(enriched[0].competitors[0]).toMatchObject({
-      pageRank: 20,
-      domainRank: 30,
-      backlinks: 10,
-      referringDomains: 5,
-      spamScore: 4,
+      domainRank: 14,
+      isWeak: true,
+      weakReasons: ["low_da"],
     });
   });
 });

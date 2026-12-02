@@ -39,27 +39,32 @@ export const keywordResearchProSerpChunkSchema = z.object({
 const proCompetitorBacklinkInputSchema = z.object({
   position: z.number(),
   title: z.string().nullable(),
+  websiteName: z.string().nullable().optional(),
   url: z.string().nullable(),
   domain: z.string().nullable(),
   exactTitleMatch: z.boolean(),
   isWeak: z.boolean(),
+  weakReasons: z.array(z.enum(["forum", "low_da", "low_links"])).optional(),
 });
 
 export const keywordResearchProBacklinksSchema = z.object({
   projectId: z.string().min(1),
+  mode: z.enum(["basic", "full"]).default("full"),
   billingMode: z.enum(["standard", "byok"]).default("standard"),
   byokCredential: byokCredentialSchema.optional(),
   rows: z
     .array(
       z.object({
         keyword: z.string().trim().min(1).max(200),
+        kgr: z.number().nullable().optional(),
+        keywordDifficulty: z.number().nullable().optional(),
         contentScore: z.number(),
         weakSerpCount: z.number(),
         competitors: z.array(proCompetitorBacklinkInputSchema).max(10),
       }),
     )
     .min(1)
-    .max(10),
+    .max(25),
 });
 
 export type KeywordResearchProInput = z.infer<typeof keywordResearchProSchema>;

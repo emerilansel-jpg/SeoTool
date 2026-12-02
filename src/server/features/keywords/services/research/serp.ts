@@ -1,5 +1,6 @@
 import { waitUntil } from "cloudflare:workers";
 import { type SerpLiveItem } from "@/server/lib/dataforseo";
+import { resolveSerpItemTarget } from "@/server/lib/dataforseo/serp-target";
 import { buildCacheKey, getCached, setCached } from "@/server/lib/r2-cache";
 import type { SerpResultItem } from "@/types/keywords";
 import { z } from "zod";
@@ -40,19 +41,22 @@ const serpCacheSchema = z.object({
 function mapOrganicSerpItems(items: SerpLiveItem[]): SerpResultItem[] {
   return items
     .filter((item) => item.type === "organic")
-    .map((item) => ({
-      rank: item.rank_group ?? item.rank_absolute ?? 0,
-      title: item.title ?? "",
-      url: item.url ?? "",
-      domain: item.domain ?? "",
-      description: item.description ?? "",
-      etv: item.etv ?? null,
-      estimatedPaidTrafficCost: item.estimated_paid_traffic_cost ?? null,
-      referringDomains: item.backlinks_info?.referring_domains ?? null,
-      backlinks: item.backlinks_info?.backlinks ?? null,
-      isNew: false,
-      rankChange: null,
-    }));
+    .map((item) => {
+      const resolved = resolveSerpItemTarget(item);
+      return {
+        rank: item.rank_group ?? item.rank_absolute ?? 0,
+        title: item.title ?? "",
+        url: resolved.url ?? "",
+        domain: resolved.domain ?? "",
+        description: item.description ?? "",
+        etv: item.etv ?? null,
+        estimatedPaidTrafficCost: item.estimated_paid_traffic_cost ?? null,
+        referringDomains: item.backlinks_info?.referring_domains ?? null,
+        backlinks: item.backlinks_info?.backlinks ?? null,
+        isNew: false,
+        rankChange: null,
+      };
+    });
 }
 
 async function getSerpLiveAnalysis(
@@ -66,7 +70,7 @@ async function getSerpLiveAnalysis(
 ): Promise<SerpAnalysisResult> {
   const keyword = normalizeKeyword(input.keyword);
 
-  const cacheKey = await buildCacheKey("serp:analysis", {
+  const cacheKey = await buildCacheKey("serp:analysis:v2", {
     organizationId: billingCustomer.organizationId,
     projectId: input.projectId,
     keyword,

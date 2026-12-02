@@ -126,7 +126,7 @@ export function ProOverviewStats({
               ? "…"
               : row.serpStatus === "failed"
                 ? "—"
-                : `${10 - row.titleMatches}/10`}
+                : `${Math.max(0, (row.competitors.length || 10) - row.titleMatches)}/${row.competitors.length || 10}`}
           </strong>
         </span>
         <span>
@@ -136,11 +136,17 @@ export function ProOverviewStats({
               ? "…"
               : row.serpStatus === "failed"
                 ? "—"
-                : `${row.weakSerpCount}/10`}
+                : `${row.weakSerpCount}/${row.competitors.length || 10}`}
           </strong>
         </span>
         <span>
-          Content:{" "}
+          Median DA:{" "}
+          <strong className="tabular-nums">
+            {row.serpStatus === "pending" ? "…" : (row.medianDomainRank ?? "—")}
+          </strong>
+        </span>
+        <span>
+          SERP Diff:{" "}
           <strong className="tabular-nums">
             {row.serpStatus === "pending"
               ? "…"
@@ -151,7 +157,7 @@ export function ProOverviewStats({
         </span>
         {mode === "full" ? (
           <span>
-            Links:{" "}
+            Links Diff:{" "}
             <strong className="tabular-nums">
               {row.serpStatus === "pending" ? "…" : (row.linkScore ?? "—")}
             </strong>

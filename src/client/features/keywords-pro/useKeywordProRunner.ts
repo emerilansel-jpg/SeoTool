@@ -118,29 +118,38 @@ export function useKeywordProRunner({
         setLatestResult(workingResult);
       }
 
-      if (mode === "full") {
+      const rowsWithCompetitors = workingResult.rows.filter(
+        (row) => row.competitors.length > 0,
+      );
+      if (rowsWithCompetitors.length > 0) {
         if (isStale()) return;
         setProgressLabel(
-          "Enriching live backlink metrics (PR, DR, referring domains, spam)…",
+          mode === "full"
+            ? "Enriching live DA & backlink metrics (PR, DA, links, RD, spam)…"
+            : "Checking competitor Domain Authority (DA) & low-DA Weak Spots…",
         );
-        const backlinkRows = workingResult.rows.map((row) => ({
-          keyword: row.keyword,
-          contentScore: row.contentScore,
-          weakSerpCount: row.weakSerpCount,
-          competitors: row.competitors.map((competitor) => ({
-            position: competitor.position,
-            title: competitor.title,
-            url: competitor.url,
-            domain: competitor.domain,
-            exactTitleMatch: competitor.exactTitleMatch,
-            isWeak: competitor.isWeak,
-          })),
-        }));
         const enrichments = await researchKeywordsProBacklinks({
           data: {
             projectId,
+            mode,
             billingMode,
-            rows: backlinkRows,
+            rows: rowsWithCompetitors.map((row) => ({
+              keyword: row.keyword,
+              kgr: row.kgr,
+              keywordDifficulty: row.keywordDifficulty,
+              contentScore: row.contentScore,
+              weakSerpCount: row.weakSerpCount,
+              competitors: row.competitors.map((competitor) => ({
+                position: competitor.position,
+                title: competitor.title,
+                websiteName: competitor.websiteName,
+                url: competitor.url,
+                domain: competitor.domain,
+                exactTitleMatch: competitor.exactTitleMatch,
+                isWeak: competitor.isWeak,
+                weakReasons: competitor.weakReasons,
+              })),
+            })),
           },
         });
         if (isStale()) return;
@@ -151,7 +160,7 @@ export function useKeywordProRunner({
       const sortedFinal: KeywordResearchProResult = {
         ...workingResult,
         rows: workingResult.rows.toSorted(
-          (left, right) => right.totalScore - left.totalScore,
+          (left, right) => left.totalScore - right.totalScore,
         ),
       };
       setLatestResult(sortedFinal);

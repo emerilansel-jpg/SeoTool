@@ -211,20 +211,22 @@ export function buildProColumns(params: {
       ...sharedSort,
       field: "weakSerpCount",
       label: "Weak",
-      helpText: "Count of weak page-one organic competitors (out of 10).",
+      helpText:
+        "Weak Spots on Google page 1 (forums/UGC platforms or low DA/DR <= 25 sites): more weak spots = easier to outrank.",
       renderCell: (value, row) =>
         row.serpStatus === "pending"
           ? pendingDot()
           : row.serpStatus === "failed" ||
               (row.serpStatus === "partial" && row.competitors.length === 0)
             ? "—"
-            : `${value ?? 0}/10`,
+            : `${value ?? 0}/${row.competitors.length || 10}`,
     }),
     makeNumericProColumn({
       ...sharedSort,
       field: "contentScore",
-      label: "Content",
-      helpText: "Content & title-gap opportunity subscore (0-100).",
+      label: "SERP Diff",
+      helpText:
+        "SERP & title difficulty subscore (0-100): smaller means weaker competition and easier to outrank.",
       renderCell: (value, row) =>
         row.serpStatus === "pending" ? (
           pendingDot()
@@ -243,9 +245,9 @@ export function buildProColumns(params: {
       makeNumericProColumn({
         ...sharedSort,
         field: "linkScore",
-        label: "Links",
+        label: "Link Diff",
         helpText:
-          "Backlink ease score (0-100) from median PR, DR, referring domains, and spam.",
+          "Backlink & authority difficulty (0-100) from median PR, DA/DR, and referring domains: smaller means easier to outrank.",
         renderCell: (value, row) =>
           row.serpStatus === "pending" ? (
             pendingDot()
@@ -262,8 +264,8 @@ export function buildProColumns(params: {
     columnHelper.accessor("totalScore", {
       header: () => (
         <SortHeader
-          label="Opp."
-          helpText="Composite opportunity score (0-100): higher means easier organic opportunity."
+          label="Score"
+          helpText="Overall SEO difficulty score (0-100): smaller means weaker competitors and easier to outrank (0-24 Very easy, 25-44 Easy, 45-64 Possible, 65+ Competitive)."
           field="totalScore"
           current={sortField}
           dir={sortDir}

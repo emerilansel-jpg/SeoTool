@@ -42,7 +42,7 @@ export function ResearchResults({ projectId, result, progressLabel }: Props) {
   const [filters, setFilters] = useState<ProFilterValues>(EMPTY_PRO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [sortField, setSortField] = useState<ProSortField>("totalScore");
-  const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [selectedRows, setSelectedRows] = useState<Set<string>>(new Set());
   const [focusedKeyword, setFocusedKeyword] = useState<string | null>(
     () => result.rows[0]?.keyword ?? null,
@@ -96,7 +96,8 @@ export function ResearchResults({ projectId, result, progressLabel }: Props) {
   const toggleSort = (field: ProSortField) => {
     if (sortField !== field) {
       setSortField(field);
-      setSortDir(field === "kgr" || field === "keyword" ? "asc" : "desc");
+      const defaultDesc = field === "searchVolume" || field === "weakSerpCount";
+      setSortDir(defaultDesc ? "desc" : "asc");
       return;
     }
     setSortDir((current) => (current === "asc" ? "desc" : "asc"));

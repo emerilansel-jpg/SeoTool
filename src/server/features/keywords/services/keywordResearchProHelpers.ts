@@ -2,6 +2,7 @@ import type { createDataforseoClient } from "@/server/lib/dataforseo/client";
 import { DataforseoChargedTaskError } from "@/server/lib/dataforseo/envelope";
 import type { KeywordOverviewItem } from "@/server/lib/dataforseo/labs";
 import type { SerpLiveItem } from "@/server/lib/dataforseo/serp";
+import { resolveSerpItemTarget } from "@/server/lib/dataforseo/serp-target";
 import { AppError } from "@/server/lib/errors";
 import { normalizeIntent } from "@/shared/keyword-intent";
 import {
@@ -9,6 +10,7 @@ import {
   calculateKgr,
   calculateLinkScore,
   calculateTotalScore,
+  isWeakForumOrUgcSite,
   median,
   opportunityLabel,
   titleContainsKeyword,
@@ -17,60 +19,13 @@ import {
   type KeywordResearchProRow,
   type KeywordResearchProSerpChunkItem,
   type KeywordResearchProSerpStatus,
+  type WeakSpotReason,
 } from "@/shared/keyword-research-pro";
 import type { MonthlySearch } from "@/types/keywords";
-
-const WEAK_CONTENT_DOMAINS = new Set([
-  "reddit.com",
-  "quora.com",
-  "medium.com",
-  "pinterest.com",
-  "facebook.com",
-  "linkedin.com",
-  "youtube.com",
-  "tripadvisor.com",
-]);
-
-export type MetricItem = { target: string; [key: string]: unknown };
-
-export type BulkMetricMaps = {
-  ranks: Map<string, MetricItem>;
-  backlinks: Map<string, MetricItem>;
-  spamScores: Map<string, MetricItem>;
-  referringDomains: Map<string, MetricItem>;
-};
-
-export const EMPTY_BULK_MAPS: BulkMetricMaps = {
-  ranks: new Map(),
-  backlinks: new Map(),
-  spamScores: new Map(),
-  referringDomains: new Map(),
-};
-
-function targetKey(value: string | null | undefined) {
-  return value?.trim().toLocaleLowerCase().replace(/\/$/, "") ?? "";
-}
-
-function normalizedDomain(value: string | null | undefined) {
-  return targetKey(value).replace(/^www\./, "");
-}
-
-function isWeakContentDomain(domain: string | null | undefined) {
-  const normalized = normalizedDomain(domain);
-  return [...WEAK_CONTENT_DOMAINS].some(
-    (candidate) =>
-      normalized === candidate || normalized.endsWith(`.${candidate}`),
-  );
-}
-
-function metricMap<T extends MetricItem>(items: T[]) {
-  return new Map(items.map((item) => [targetKey(item.target), item]));
-}
-
-function numberMetric(item: MetricItem | undefined, key: string) {
-  const value = item?.[key];
-  return typeof value === "number" ? value : null;
-}
+import {
+  enrichCompetitors,
+  type BulkMetricMaps,
+} from "./keywordResearchProBacklinks";
 
 function isFatalProError(error: unknown): boolean {
   if (!(error instanceof AppError)) return false;
@@ -127,12 +82,16 @@ function buildBasicCompetitors(
     .filter((item) => item.type === "organic")
     .slice(0, 10)
     .map((item, index) => {
+      const resolved = resolveSerpItemTarget(item);
       const exactTitleMatch = titleContainsKeyword(item.title ?? null, keyword);
+      const isForum = isWeakForumOrUgcSite(resolved.domain, resolved.url);
+      const weakReasons: WeakSpotReason[] = isForum ? ["forum"] : [];
       return {
         position: item.rank_group ?? item.rank_absolute ?? index + 1,
         title: item.title ?? null,
-        url: item.url ?? null,
-        domain: item.domain ?? null,
+        websiteName: resolved.websiteName,
+        url: resolved.url,
+        domain: resolved.domain,
         exactTitleMatch,
         pageRank: null,
         domainRank: null,
@@ -140,54 +99,10 @@ function buildBasicCompetitors(
         referringDomains: null,
         spamScore: null,
         trustProxy: null,
-        isWeak: !exactTitleMatch || isWeakContentDomain(item.domain),
+        isWeak: isForum,
+        weakReasons,
       };
     });
-}
-
-export function enrichCompetitors(
-  competitors: Array<
-    Pick<
-      KeywordResearchProCompetitor,
-      "position" | "title" | "url" | "domain" | "exactTitleMatch" | "isWeak"
-    >
-  >,
-  maps: BulkMetricMaps,
-): KeywordResearchProCompetitor[] {
-  return competitors.map((competitor) => {
-    const urlKey = targetKey(competitor.url);
-    const domainKey = normalizedDomain(competitor.domain);
-    const pageRank = numberMetric(maps.ranks.get(urlKey), "rank");
-    const domainRank = numberMetric(maps.ranks.get(domainKey), "rank");
-    const backlinksCount = numberMetric(
-      maps.backlinks.get(urlKey),
-      "backlinks",
-    );
-    const referringDomainCount = numberMetric(
-      maps.referringDomains.get(urlKey),
-      "referring_domains",
-    );
-    const spamScore = numberMetric(maps.spamScores.get(urlKey), "spam_score");
-    const trustProxy =
-      domainRank == null
-        ? null
-        : Math.round(domainRank * (1 - Math.min(100, spamScore ?? 0) / 100));
-    const hasWeakLinks =
-      (pageRank != null && pageRank <= 20) ||
-      (domainRank != null && domainRank <= 30) ||
-      (referringDomainCount != null && referringDomainCount <= 10);
-    return {
-      ...competitor,
-      pageRank,
-      domainRank,
-      backlinks: backlinksCount,
-      referringDomains: referringDomainCount,
-      spamScore,
-      trustProxy,
-      // High-spam pages are not treated as legitimate weak competitors.
-      isWeak: competitor.isWeak || (hasWeakLinks && (spamScore ?? 0) <= 50),
-    };
-  });
 }
 
 export async function fetchSerpChunkEntry(
@@ -262,54 +177,6 @@ export async function fetchSerpChunkEntry(
   };
 }
 
-export async function fetchBulkBacklinkMaps(
-  client: ReturnType<typeof createDataforseoClient>,
-  competitors: Array<Pick<KeywordResearchProCompetitor, "url" | "domain">>,
-): Promise<BulkMetricMaps> {
-  const creditFeature = "keyword_research" as const;
-  const urls = [
-    ...new Set(
-      competitors
-        .map((competitor) => competitor.url)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  ];
-  const domains = [
-    ...new Set(
-      competitors
-        .map((competitor) => normalizedDomain(competitor.domain))
-        .filter(Boolean),
-    ),
-  ];
-  if (urls.length === 0) return EMPTY_BULK_MAPS;
-
-  const [ranksRaw, backlinksRaw, spamRaw, referringRaw] = await Promise.all([
-    client.backlinks.bulkRanks({
-      targets: [...urls, ...domains],
-      creditFeature,
-    }),
-    client.backlinks.bulkBacklinks({
-      targets: urls,
-      creditFeature,
-    }),
-    client.backlinks.bulkSpamScores({
-      targets: urls,
-      creditFeature,
-    }),
-    client.backlinks.bulkReferringDomains({
-      targets: urls,
-      creditFeature,
-    }),
-  ]);
-
-  return {
-    ranks: metricMap(ranksRaw),
-    backlinks: metricMap(backlinksRaw),
-    spamScores: metricMap(spamRaw),
-    referringDomains: metricMap(referringRaw),
-  };
-}
-
 export function buildProRowFromParts(params: {
   keyword: string;
   overview: KeywordOverviewItem | undefined;
@@ -324,15 +191,12 @@ export function buildProRowFromParts(params: {
   const kgr = calculateKgr(allintitleCount, searchVolume);
   const baseCompetitors = serp?.competitors ?? [];
   const competitors =
-    mode === "full" && serpStatus !== "pending"
-      ? enrichCompetitors(baseCompetitors, bulkMaps)
+    serpStatus !== "pending"
+      ? enrichCompetitors(baseCompetitors, bulkMaps, mode)
       : baseCompetitors;
-  const titleMatches = competitors.filter(
-    (competitor) => competitor.exactTitleMatch,
-  ).length;
-  const weakSerpCount = competitors.filter(
-    (competitor) => competitor.isWeak,
-  ).length;
+  const titleMatches = competitors.filter((c) => c.exactTitleMatch).length;
+  const weakSerpCount = competitors.filter((c) => c.isWeak).length;
+  const medianDomainRank = median(competitors.map((c) => c.domainRank));
   const keywordDifficulty =
     overview?.keyword_properties?.keyword_difficulty ?? null;
   const contentScore =
@@ -343,19 +207,14 @@ export function buildProRowFromParts(params: {
           titleMatches,
           weakSerpCount,
           keywordDifficulty,
+          serpCount: competitors.length || 10,
+          medianDomainRank,
         });
-  const medianPageRank = median(
-    competitors.map((competitor) => competitor.pageRank),
-  );
-  const medianDomainRank = median(
-    competitors.map((competitor) => competitor.domainRank),
-  );
+  const medianPageRank = median(competitors.map((c) => c.pageRank));
   const medianReferringDomains = median(
-    competitors.map((competitor) => competitor.referringDomains),
+    competitors.map((c) => c.referringDomains),
   );
-  const medianSpamScore = median(
-    competitors.map((competitor) => competitor.spamScore),
-  );
+  const medianSpamScore = median(competitors.map((c) => c.spamScore));
   const linkScore =
     mode === "full" && serpStatus !== "pending"
       ? calculateLinkScore({
@@ -364,17 +223,26 @@ export function buildProRowFromParts(params: {
           medianReferringDomains,
           weakSerpCount,
           medianSpamScore,
+          serpCount: competitors.length || 10,
         })
       : null;
   const totalScore =
     serpStatus === "pending" ? 0 : calculateTotalScore(contentScore, linkScore);
   const trend: MonthlySearch[] = (
     overview?.keyword_info?.monthly_searches ?? []
-  ).map((entry) => ({
-    year: entry.year ?? 0,
-    month: entry.month ?? 0,
-    searchVolume: entry.search_volume ?? 0,
-  }));
+  ).flatMap((item) =>
+    typeof item.year === "number" &&
+    typeof item.month === "number" &&
+    typeof item.search_volume === "number"
+      ? [
+          {
+            year: item.year,
+            month: item.month,
+            searchVolume: item.search_volume,
+          },
+        ]
+      : [],
+  );
 
   return {
     keyword,

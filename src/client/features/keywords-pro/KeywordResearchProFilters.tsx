@@ -111,7 +111,7 @@ export function KeywordResearchProFilters({
         />
         <div className="rounded-lg border border-base-300 bg-base-100 p-2.5 space-y-2">
           <p className="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
-            KGR &amp; Score
+            KGR &amp; Difficulty
           </p>
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -125,12 +125,12 @@ export function KeywordResearchProFilters({
             />
             <input
               className="input input-bordered input-xs bg-base-100"
-              placeholder="Min Score"
+              placeholder="Max Diff"
               type="number"
               min="0"
               max="100"
-              value={filters.minScore}
-              onChange={(event) => onChange("minScore", event.target.value)}
+              value={filters.maxScore}
+              onChange={(event) => onChange("maxScore", event.target.value)}
             />
           </div>
         </div>
@@ -178,7 +178,7 @@ export function KeywordResearchProFilters({
           className="rounded-lg border border-base-300 bg-base-100 p-2.5 space-y-2"
         >
           <p className="text-[11px] font-semibold uppercase tracking-wide text-base-content/60">
-            Opportunity
+            Difficulty Tier
           </p>
           <div className="flex flex-wrap gap-1.5">
             {PRO_OPPORTUNITY_ORDER.map((opportunity) => {

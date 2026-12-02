@@ -8,9 +8,91 @@ export type KeywordResearchProSerpStatus =
   | "partial"
   | "failed";
 
+export type WeakSpotReason = "forum" | "low_da" | "low_links";
+
+export const WEAK_DOMAIN_RANK_THRESHOLD = 25;
+
+const WEAK_FORUM_OR_UGC_DOMAINS = new Set([
+  "reddit.com",
+  "quora.com",
+  "stackexchange.com",
+  "stackoverflow.com",
+  "serverfault.com",
+  "superuser.com",
+  "askubuntu.com",
+  "kaskus.co.id",
+  "brainly.co.id",
+  "brainly.com",
+  "femaledaily.com",
+  "kompasiana.com",
+  "indiehackers.com",
+  "news.ycombinator.com",
+  "answers.com",
+  "discourse.org",
+  "vbulletin.com",
+  "xenforo.com",
+  "proboards.com",
+  "phpbb.com",
+  "fandom.com",
+  "wikia.com",
+  "medium.com",
+  "substack.com",
+  "wordpress.com",
+  "blogspot.com",
+  "wixsite.com",
+  "sites.google.com",
+  "tumblr.com",
+  "weebly.com",
+  "pinterest.com",
+  "facebook.com",
+  "instagram.com",
+  "linkedin.com",
+  "youtube.com",
+  "tiktok.com",
+  "x.com",
+  "twitter.com",
+  "threads.net",
+  "tripadvisor.com",
+  "yelp.com",
+]);
+
+const SHARED_HOSTING_PLATFORMS = new Set([
+  "wordpress.com",
+  "blogspot.com",
+  "wixsite.com",
+  "sites.google.com",
+  "tumblr.com",
+  "weebly.com",
+  "github.io",
+  "medium.com",
+  "substack.com",
+  "notion.site",
+  "kompasiana.com",
+]);
+
+const TWO_LEVEL_TLDS = new Set([
+  "co.uk",
+  "org.uk",
+  "co.id",
+  "or.id",
+  "web.id",
+  "ac.id",
+  "sch.id",
+  "go.id",
+  "com.au",
+  "net.au",
+  "org.au",
+  "co.jp",
+  "com.br",
+  "co.nz",
+  "com.sg",
+  "com.my",
+]);
+
 export type KeywordResearchProCompetitor = {
   position: number;
   title: string | null;
+  websiteName?: string | null;
   url: string | null;
   domain: string | null;
   exactTitleMatch: boolean;
@@ -23,6 +105,7 @@ export type KeywordResearchProCompetitor = {
    * not presented as Majestic Trust Flow. */
   trustProxy: number | null;
   isWeak: boolean;
+  weakReasons?: WeakSpotReason[];
 };
 
 export type KeywordResearchProRow = {
@@ -59,6 +142,8 @@ export type KeywordResearchProSerpChunkItem = {
 export type KeywordResearchProBacklinkEnrichment = {
   keyword: string;
   competitors: KeywordResearchProCompetitor[];
+  weakSerpCount: number;
+  contentScore: number;
   medianPageRank: number | null;
   medianDomainRank: number | null;
   medianReferringDomains: number | null;
@@ -77,7 +162,7 @@ export type KeywordResearchProResult = {
   estimatedRawCostUsd: number;
   estimatedSeoToolChargeUsd: number;
   estimatedTotalOutlayUsd: number;
-  methodologyVersion: "krp-v1";
+  methodologyVersion: "krp-v2";
 };
 
 export function normalizeKeywordPhrase(value: string) {
@@ -94,6 +179,69 @@ export function titleContainsKeyword(title: string | null, keyword: string) {
   return phrase.length > 0 && normalizeKeywordPhrase(title).includes(phrase);
 }
 
+export function isSharedHostingPlatform(domain: string | null | undefined) {
+  const host =
+    domain
+      ?.trim()
+      .toLowerCase()
+      .replace(/^www\./, "") ?? "";
+  if (!host) return false;
+  for (const platform of SHARED_HOSTING_PLATFORMS) {
+    if (host === platform || host.endsWith(`.${platform}`)) return true;
+  }
+  return false;
+}
+
+export function extractRegistrableDomain(
+  domain: string | null | undefined,
+): string {
+  const clean =
+    domain
+      ?.trim()
+      .toLowerCase()
+      .replace(/^www\./, "") ?? "";
+  if (!clean) return "";
+  const parts = clean.split(".").filter(Boolean);
+  if (parts.length <= 2) return clean;
+  const lastTwo = parts.slice(-2).join(".");
+  if (TWO_LEVEL_TLDS.has(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join(".");
+  }
+  return lastTwo;
+}
+
+export function isWeakForumOrUgcSite(
+  domain: string | null | undefined,
+  url?: string | null,
+): boolean {
+  const host =
+    domain
+      ?.trim()
+      .toLowerCase()
+      .replace(/^www\./, "") ?? "";
+  if (host) {
+    for (const candidate of WEAK_FORUM_OR_UGC_DOMAINS) {
+      if (host === candidate || host.endsWith(`.${candidate}`)) {
+        return true;
+      }
+    }
+    if (
+      /^(forum|forums|community|discuss|discussions|answers|tanya)\./.test(host)
+    ) {
+      return true;
+    }
+  }
+  const path = url?.trim().toLowerCase() ?? "";
+  if (
+    /\/(forum|forums|community|discussions|threads|thread|questions|tanya|pulse)(\/|$|\?)/.test(
+      path,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function calculateKgr(
   allintitleCount: number | null,
   searchVolume: number | null,
@@ -108,56 +256,76 @@ function clampScore(value: number) {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
-function kgrOpportunityScore(kgr: number | null) {
-  if (kgr == null) return 0;
-  if (kgr <= 0.25) return 100;
-  if (kgr <= 1) return 70 - ((kgr - 0.25) / 0.75) * 30;
-  return Math.max(0, 40 - Math.min(1, (kgr - 1) / 4) * 40);
+/** Difficulty contribution (0-100): smaller KGR = easier to rank. */
+function kgrDifficultyScore(
+  kgr: number | null,
+  keywordDifficulty: number | null,
+) {
+  if (kgr == null) return keywordDifficulty ?? 50;
+  if (kgr <= 0.25) return 10;
+  if (kgr <= 1) return 25 + ((kgr - 0.25) / 0.75) * 35;
+  return Math.min(100, 60 + ((kgr - 1) / 4) * 40);
 }
 
+/** SERP & Content Difficulty (0-100): smaller means weaker competition. */
 export function calculateContentScore(input: {
   kgr: number | null;
   titleMatches: number;
   weakSerpCount: number;
   keywordDifficulty: number | null;
+  serpCount?: number;
+  medianDomainRank?: number | null;
 }) {
-  const titleGap = ((10 - Math.min(10, input.titleMatches)) / 10) * 100;
-  const weakResults = (Math.min(10, input.weakSerpCount) / 10) * 100;
-  const difficulty = 100 - (input.keywordDifficulty ?? 50);
+  const denom = Math.max(1, Math.min(10, input.serpCount ?? 10));
+  const kgrDiff = kgrDifficultyScore(input.kgr, input.keywordDifficulty);
+  const titleStrength = (Math.min(denom, input.titleMatches) / denom) * 100;
+  const serpStrength =
+    ((denom - Math.min(denom, input.weakSerpCount)) / denom) * 100;
+  const kd = input.keywordDifficulty ?? 50;
+
+  if (input.medianDomainRank != null) {
+    return clampScore(
+      kgrDiff * 0.25 +
+        titleStrength * 0.25 +
+        serpStrength * 0.25 +
+        input.medianDomainRank * 0.15 +
+        kd * 0.1,
+    );
+  }
   return clampScore(
-    kgrOpportunityScore(input.kgr) * 0.35 +
-      titleGap * 0.3 +
-      weakResults * 0.2 +
-      difficulty * 0.15,
+    kgrDiff * 0.3 + titleStrength * 0.25 + serpStrength * 0.25 + kd * 0.2,
   );
 }
 
+/** Backlink & Authority Difficulty (0-100): smaller means weaker sites. */
 export function calculateLinkScore(input: {
   medianPageRank: number | null;
   medianDomainRank: number | null;
   medianReferringDomains: number | null;
   weakSerpCount: number;
   medianSpamScore: number | null;
+  serpCount?: number;
 }) {
-  const pageEase = 100 - (input.medianPageRank ?? 50);
-  const domainEase = 100 - (input.medianDomainRank ?? 50);
-  const referringEase =
-    100 -
-    Math.min(
-      100,
-      (Math.log10((input.medianReferringDomains ?? 100) + 1) / 3) * 100,
-    );
-  const weakResults = (Math.min(10, input.weakSerpCount) / 10) * 100;
-  const spamPenalty = Math.max(0, (input.medianSpamScore ?? 0) - 30) * 0.25;
+  const denom = Math.max(1, Math.min(10, input.serpCount ?? 10));
+  const pageDiff = input.medianPageRank ?? 50;
+  const domainDiff = input.medianDomainRank ?? 50;
+  const referringDiff =
+    input.medianReferringDomains == null
+      ? 50
+      : Math.min(100, (Math.log10(input.medianReferringDomains + 1) / 3) * 100);
+  const serpStrength =
+    ((denom - Math.min(denom, input.weakSerpCount)) / denom) * 100;
+  const spamDiscount = Math.max(0, (input.medianSpamScore ?? 0) - 30) * 0.2;
   return clampScore(
-    pageEase * 0.35 +
-      domainEase * 0.25 +
-      referringEase * 0.25 +
-      weakResults * 0.15 -
-      spamPenalty,
+    pageDiff * 0.3 +
+      domainDiff * 0.3 +
+      referringDiff * 0.25 +
+      serpStrength * 0.15 -
+      spamDiscount,
   );
 }
 
+/** Overall Difficulty Score (0-100): smaller means easier to outrank. */
 export function calculateTotalScore(
   contentScore: number,
   linkScore: number | null,
@@ -170,9 +338,9 @@ export function calculateTotalScore(
 export function opportunityLabel(
   score: number,
 ): KeywordResearchProRow["opportunity"] {
-  if (score >= 75) return "Very easy";
-  if (score >= 60) return "Easy";
-  if (score >= 45) return "Possible";
+  if (score <= 24) return "Very easy";
+  if (score <= 44) return "Easy";
+  if (score <= 64) return "Possible";
   return "Competitive";
 }
 
@@ -196,7 +364,9 @@ export function estimateKeywordResearchProCost(
   const keywordOverview = 0.0201;
   const pageOneSerps = keywordCount * 0.002;
   const allintitleSerps = keywordCount * 0.01;
-  const backlinkBulkCalls = mode === "full" ? 4 * 0.0205 : 0;
+  // Basic mode runs 1 bulk_ranks call across unique SERP domains (~$0.02 total)
+  // to populate DA/DR and low-DA Weak Spot detection.
+  const backlinkBulkCalls = mode === "full" ? 4 * 0.0205 : 0.0205;
   const raw =
     keywordOverview + pageOneSerps + allintitleSerps + backlinkBulkCalls;
   const seoToolCharge = billingMode === "standard" ? raw * 1.3 : raw * 0.1;

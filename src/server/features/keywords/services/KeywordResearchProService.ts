@@ -1,6 +1,7 @@
 import type { BillingCustomerContext } from "@/server/billing/subscription";
 import { createDataforseoClient } from "@/server/lib/dataforseo/client";
 import {
+  calculateContentScore,
   calculateLinkScore,
   calculateTotalScore,
   estimateKeywordResearchProCost,
@@ -17,10 +18,12 @@ import type {
   ResolvedKeywordResearchProSerpChunkInput,
 } from "@/types/schemas/keyword-research-pro";
 import {
-  buildProRowFromParts,
   EMPTY_BULK_MAPS,
   enrichCompetitors,
   fetchBulkBacklinkMaps,
+} from "./keywordResearchProBacklinks";
+import {
+  buildProRowFromParts,
   fetchSerpChunkEntry,
   mapWithConcurrency,
 } from "./keywordResearchProHelpers";
@@ -87,7 +90,7 @@ export const KeywordResearchProService = {
       estimatedRawCostUsd: costs.raw,
       estimatedSeoToolChargeUsd: costs.seoToolCharge,
       estimatedTotalOutlayUsd: costs.totalOutlay,
-      methodologyVersion: "krp-v1",
+      methodologyVersion: "krp-v2",
     };
   },
 
@@ -118,33 +121,44 @@ export const KeywordResearchProService = {
       input.billingMode,
       input.byokCredential,
     );
+    const mode = input.mode ?? "full";
     const allCompetitors = input.rows.flatMap((row) => row.competitors);
-    const bulkMaps = await fetchBulkBacklinkMaps(client, allCompetitors);
+    const bulkMaps = await fetchBulkBacklinkMaps(client, allCompetitors, mode);
     return input.rows.map((row) => {
-      const competitors = enrichCompetitors(row.competitors, bulkMaps);
-      const medianPageRank = median(
-        competitors.map((competitor) => competitor.pageRank),
-      );
-      const medianDomainRank = median(
-        competitors.map((competitor) => competitor.domainRank),
-      );
+      const competitors = enrichCompetitors(row.competitors, bulkMaps, mode);
+      const titleMatches = competitors.filter((c) => c.exactTitleMatch).length;
+      const weakSerpCount = competitors.filter((c) => c.isWeak).length;
+      const medianPageRank = median(competitors.map((c) => c.pageRank));
+      const medianDomainRank = median(competitors.map((c) => c.domainRank));
       const medianReferringDomains = median(
-        competitors.map((competitor) => competitor.referringDomains),
+        competitors.map((c) => c.referringDomains),
       );
-      const medianSpamScore = median(
-        competitors.map((competitor) => competitor.spamScore),
-      );
-      const linkScore = calculateLinkScore({
-        medianPageRank,
+      const medianSpamScore = median(competitors.map((c) => c.spamScore));
+      const contentScore = calculateContentScore({
+        kgr: row.kgr ?? null,
+        titleMatches,
+        weakSerpCount,
+        keywordDifficulty: row.keywordDifficulty ?? null,
+        serpCount: competitors.length || 10,
         medianDomainRank,
-        medianReferringDomains,
-        weakSerpCount: row.weakSerpCount,
-        medianSpamScore,
       });
-      const totalScore = calculateTotalScore(row.contentScore, linkScore);
+      const linkScore =
+        mode === "full"
+          ? calculateLinkScore({
+              medianPageRank,
+              medianDomainRank,
+              medianReferringDomains,
+              weakSerpCount,
+              medianSpamScore,
+              serpCount: competitors.length || 10,
+            })
+          : null;
+      const totalScore = calculateTotalScore(contentScore, linkScore);
       return {
         keyword: row.keyword,
         competitors,
+        weakSerpCount,
+        contentScore,
         medianPageRank,
         medianDomainRank,
         medianReferringDomains,
@@ -186,13 +200,11 @@ export const KeywordResearchProService = {
       serpEntries.map((entry) => [entry.keyword.toLocaleLowerCase(), entry]),
     );
 
-    const bulkMaps =
-      input.mode === "full"
-        ? await fetchBulkBacklinkMaps(
-            client,
-            serpEntries.flatMap((entry) => entry.competitors),
-          )
-        : EMPTY_BULK_MAPS;
+    const bulkMaps = await fetchBulkBacklinkMaps(
+      client,
+      serpEntries.flatMap((entry) => entry.competitors),
+      input.mode,
+    );
 
     const overviewByKeyword = new Map(
       keywordOverview.map((item) => [item.keyword?.toLocaleLowerCase(), item]),
@@ -220,11 +232,11 @@ export const KeywordResearchProService = {
       billingMode: input.billingMode,
       locationCode: input.locationCode,
       languageCode: input.languageCode,
-      rows: rows.toSorted((left, right) => right.totalScore - left.totalScore),
+      rows: rows.toSorted((left, right) => left.totalScore - right.totalScore),
       estimatedRawCostUsd: costs.raw,
       estimatedSeoToolChargeUsd: costs.seoToolCharge,
       estimatedTotalOutlayUsd: costs.totalOutlay,
-      methodologyVersion: "krp-v1",
+      methodologyVersion: "krp-v2",
     };
   },
 };

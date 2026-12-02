@@ -33,12 +33,12 @@ function makeProRow(
     kgr: 0.15,
     titleMatches: 2,
     weakSerpCount: 6,
-    contentScore: 84,
+    contentScore: 22,
     linkScore: null,
-    totalScore: 84,
+    totalScore: 22,
     opportunity: "Very easy",
     medianPageRank: null,
-    medianDomainRank: null,
+    medianDomainRank: 18,
     medianReferringDomains: null,
     medianSpamScore: null,
     competitors: [],
@@ -47,7 +47,7 @@ function makeProRow(
 }
 
 describe("keywordResearchProState", () => {
-  it("filters rows by Discover criteria, maxKgr, minScore, and opportunity", () => {
+  it("filters rows by Discover criteria, maxKgr, maxScore (difficulty), and tier", () => {
     const rows = [
       makeProRow({
         keyword: "local rank tracker",
@@ -56,7 +56,7 @@ describe("keywordResearchProState", () => {
         keywordDifficulty: 18,
         intent: "commercial",
         kgr: 0.18,
-        totalScore: 82,
+        totalScore: 19,
         opportunity: "Very easy",
       }),
       makeProRow({
@@ -66,14 +66,14 @@ describe("keywordResearchProState", () => {
         keywordDifficulty: 65,
         intent: "informational",
         kgr: 1.4,
-        totalScore: 48,
-        opportunity: "Possible",
+        totalScore: 72,
+        opportunity: "Competitive",
       }),
       makeProRow({
         keyword: "zero volume term",
         searchVolume: 0,
         kgr: null,
-        totalScore: 60,
+        totalScore: 40,
         opportunity: "Easy",
       }),
     ];
@@ -84,12 +84,12 @@ describe("keywordResearchProState", () => {
         ...EMPTY_PRO_FILTERS,
         exclude: "course",
         maxKgr: "0.25",
-        minScore: "70",
+        maxScore: "30",
         intents: "commercial",
         opportunities: "Very easy,Easy",
       },
       sortField: "totalScore",
-      sortDir: "desc",
+      sortDir: "asc",
     });
 
     expect(filtered.map((row) => row.keyword)).toEqual(["local rank tracker"]);
@@ -98,8 +98,8 @@ describe("keywordResearchProState", () => {
   it("keeps null KGR and null linkScore rows at the bottom when sorting", () => {
     const rows = [
       makeProRow({ keyword: "missing kgr", kgr: null, linkScore: null }),
-      makeProRow({ keyword: "high kgr", kgr: 1.2, linkScore: 30 }),
-      makeProRow({ keyword: "golden kgr", kgr: 0.12, linkScore: 85 }),
+      makeProRow({ keyword: "high kgr", kgr: 1.2, linkScore: 70 }),
+      makeProRow({ keyword: "golden kgr", kgr: 0.12, linkScore: 20 }),
     ];
 
     const ascKgr = applyProKeywordFiltersAndSort({
@@ -114,13 +114,13 @@ describe("keywordResearchProState", () => {
       "missing kgr",
     ]);
 
-    const descLinks = applyProKeywordFiltersAndSort({
+    const ascLinks = applyProKeywordFiltersAndSort({
       rows,
       filters: EMPTY_PRO_FILTERS,
       sortField: "linkScore",
-      sortDir: "desc",
+      sortDir: "asc",
     });
-    expect(descLinks.map((row) => row.keyword)).toEqual([
+    expect(ascLinks.map((row) => row.keyword)).toEqual([
       "golden kgr",
       "high kgr",
       "missing kgr",
@@ -179,9 +179,9 @@ describe("keywordResearchProState", () => {
       kgr: 0.125,
       titleMatches: 3,
       weakSerpCount: 5,
-      contentScore: 76,
-      linkScore: 68,
-      totalScore: 73,
+      contentScore: 34,
+      linkScore: 38,
+      totalScore: 36,
       opportunity: "Easy",
       medianPageRank: 24,
       medianDomainRank: 41,
@@ -200,9 +200,9 @@ describe("keywordResearchProState", () => {
       0.125,
       3,
       5,
-      76,
-      68,
-      73,
+      34,
+      38,
+      36,
       "Easy",
       24,
       41,
@@ -211,7 +211,7 @@ describe("keywordResearchProState", () => {
     ]);
   });
 
-  it("chunks keywords and progressively merges SERP, backlinks, and failure states", () => {
+  it("chunks keywords and progressively merges SERP, DA/backlinks, and failure states", () => {
     expect(chunkProKeywords(["a", "b", "c", "d", "e"], 3)).toEqual([
       ["a", "b", "c"],
       ["d", "e"],
@@ -249,7 +249,7 @@ describe("keywordResearchProState", () => {
       estimatedRawCostUsd: 0.12,
       estimatedSeoToolChargeUsd: 0.15,
       estimatedTotalOutlayUsd: 0.15,
-      methodologyVersion: "krp-v1",
+      methodologyVersion: "krp-v2",
     };
 
     const afterSerp = mergeProSerpChunk(initial, [
@@ -261,6 +261,7 @@ describe("keywordResearchProState", () => {
           {
             position: 1,
             title: "Other guide",
+            websiteName: "Reddit",
             url: "https://reddit.com/r/seo",
             domain: "reddit.com",
             exactTitleMatch: false,
@@ -271,6 +272,7 @@ describe("keywordResearchProState", () => {
             spamScore: null,
             trustProxy: null,
             isWeak: true,
+            weakReasons: ["forum"],
           },
         ],
       },
@@ -286,18 +288,22 @@ describe("keywordResearchProState", () => {
       {
         keyword: "kw one",
         competitors: afterSerp.rows[0].competitors,
+        weakSerpCount: 1,
+        contentScore: 18,
         medianPageRank: 12,
-        medianDomainRank: 45,
+        medianDomainRank: 19,
         medianReferringDomains: 4,
         medianSpamScore: 6,
-        linkScore: 78,
-        totalScore: 76,
+        linkScore: 22,
+        totalScore: 20,
         opportunity: "Very easy",
       },
     ]);
 
-    expect(afterBacklinks.rows[0].linkScore).toBe(78);
-    expect(afterBacklinks.rows[0].totalScore).toBe(76);
+    expect(afterBacklinks.rows[0].weakSerpCount).toBe(1);
+    expect(afterBacklinks.rows[0].contentScore).toBe(18);
+    expect(afterBacklinks.rows[0].linkScore).toBe(22);
+    expect(afterBacklinks.rows[0].totalScore).toBe(20);
     expect(afterBacklinks.rows[0].opportunity).toBe("Very easy");
 
     const afterFailure = markPendingProRowsFailed(afterBacklinks);

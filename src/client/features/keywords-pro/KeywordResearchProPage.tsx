@@ -212,7 +212,8 @@ export function KeywordResearchProPage({ projectId }: Props) {
                 <span>
                   <span className="block text-sm font-medium">Basic</span>
                   <span className="text-xs text-base-content/60">
-                    KGR, title gaps, volume, intent and content competition.
+                    KGR, title gaps, Forum/UGC &amp; low-DA weak spots, and
+                    website Domain Authority (DA).
                   </span>
                 </span>
               </label>

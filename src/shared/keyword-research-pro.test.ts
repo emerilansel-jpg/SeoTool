@@ -5,12 +5,15 @@ import {
   calculateLinkScore,
   calculateTotalScore,
   estimateKeywordResearchProCost,
+  extractRegistrableDomain,
+  isSharedHostingPlatform,
+  isWeakForumOrUgcSite,
   median,
   opportunityLabel,
   titleContainsKeyword,
 } from "./keyword-research-pro";
 
-describe("Keyword Research Pro scoring", () => {
+describe("Keyword Research Pro SEO scoring", () => {
   it("computes classic KGR and handles missing volume", () => {
     expect(calculateKgr(25, 100)).toBe(0.25);
     expect(calculateKgr(10, 0)).toBeNull();
@@ -26,28 +29,76 @@ describe("Keyword Research Pro scoring", () => {
     );
   });
 
-  it("rewards strong content and link opportunities", () => {
-    const content = calculateContentScore({
-      kgr: 0.2,
-      titleMatches: 2,
+  it("scores easier SEO opportunities with smaller difficulty numbers", () => {
+    const easyContent = calculateContentScore({
+      kgr: 0.15,
+      titleMatches: 1,
       weakSerpCount: 7,
-      keywordDifficulty: 20,
+      keywordDifficulty: 18,
+      serpCount: 10,
+      medianDomainRank: 15,
     });
-    const links = calculateLinkScore({
-      medianPageRank: 15,
-      medianDomainRank: 25,
-      medianReferringDomains: 5,
+    const easyLinks = calculateLinkScore({
+      medianPageRank: 12,
+      medianDomainRank: 18,
+      medianReferringDomains: 4,
       weakSerpCount: 7,
-      medianSpamScore: 10,
+      medianSpamScore: 5,
+      serpCount: 10,
     });
-    expect(content).toBeGreaterThanOrEqual(75);
-    expect(links).toBeGreaterThanOrEqual(70);
-    expect(calculateTotalScore(content, links)).toBeGreaterThanOrEqual(70);
+    const hardContent = calculateContentScore({
+      kgr: 3.5,
+      titleMatches: 8,
+      weakSerpCount: 0,
+      keywordDifficulty: 78,
+      serpCount: 10,
+      medianDomainRank: 82,
+    });
+    const hardLinks = calculateLinkScore({
+      medianPageRank: 65,
+      medianDomainRank: 85,
+      medianReferringDomains: 300,
+      weakSerpCount: 0,
+      medianSpamScore: 2,
+      serpCount: 10,
+    });
+
+    expect(easyContent).toBeLessThanOrEqual(24);
+    expect(easyLinks).toBeLessThanOrEqual(30);
+    expect(calculateTotalScore(easyContent, easyLinks)).toBeLessThanOrEqual(26);
+    expect(calculateTotalScore(hardContent, hardLinks)).toBeGreaterThanOrEqual(
+      65,
+    );
+    expect(opportunityLabel(18)).toBe("Very easy");
+    expect(opportunityLabel(32)).toBe("Easy");
+    expect(opportunityLabel(54)).toBe("Possible");
+    expect(opportunityLabel(74)).toBe("Competitive");
   });
 
-  it("uses content score alone in basic mode", () => {
-    expect(calculateTotalScore(67, null)).toBe(67);
-    expect(opportunityLabel(67)).toBe("Easy");
+  it("identifies forum, Q&A, UGC platforms and registrable root domains accurately", () => {
+    expect(isWeakForumOrUgcSite("reddit.com", "https://reddit.com/r/seo")).toBe(
+      true,
+    );
+    expect(isWeakForumOrUgcSite("quora.com")).toBe(true);
+    expect(isWeakForumOrUgcSite("kaskus.co.id")).toBe(true);
+    expect(
+      isWeakForumOrUgcSite("example.com", "https://example.com/forum/topic-1"),
+    ).toBe(true);
+    expect(isWeakForumOrUgcSite("thekyb.com", "https://thekyb.com")).toBe(
+      false,
+    );
+
+    expect(extractRegistrableDomain("blogs.cyrionglobal.com")).toBe(
+      "cyrionglobal.com",
+    );
+    expect(extractRegistrableDomain("www.kaskus.co.id")).toBe("kaskus.co.id");
+    expect(isSharedHostingPlatform("myblog.wordpress.com")).toBe(true);
+    expect(isSharedHostingPlatform("blogs.cyrionglobal.com")).toBe(false);
+  });
+
+  it("uses content score alone before link enrichment", () => {
+    expect(calculateTotalScore(28, null)).toBe(28);
+    expect(opportunityLabel(28)).toBe("Easy");
   });
 
   it("calculates medians without mutating nulls into zeros", () => {
@@ -56,11 +107,12 @@ describe("Keyword Research Pro scoring", () => {
     expect(median([null])).toBeNull();
   });
 
-  it("quotes standard and BYOK estimates with the requested margins", () => {
-    const standard = estimateKeywordResearchProCost(10, "full", "standard");
-    const byok = estimateKeywordResearchProCost(10, "full", "byok");
-    expect(standard.seoToolCharge).toBeCloseTo(standard.raw * 1.3, 5);
-    expect(byok.seoToolCharge).toBeCloseTo(byok.raw * 0.1, 5);
-    expect(byok.totalOutlay).toBeCloseTo(byok.raw * 1.1, 5);
+  it("quotes standard and BYOK estimates for basic (1 bulk rank call) and full (4 bulk calls)", () => {
+    const basic = estimateKeywordResearchProCost(10, "basic", "standard");
+    const full = estimateKeywordResearchProCost(10, "full", "byok");
+    expect(basic.raw).toBeCloseTo(0.0201 + 0.02 + 0.1 + 0.0205, 5);
+    expect(basic.seoToolCharge).toBeCloseTo(basic.raw * 1.3, 5);
+    expect(full.seoToolCharge).toBeCloseTo(full.raw * 0.1, 5);
+    expect(full.totalOutlay).toBeCloseTo(full.raw * 1.1, 5);
   });
 });

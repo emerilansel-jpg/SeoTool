@@ -42,14 +42,14 @@ const PRO_OPPORTUNITY_SET = new Set<string>(PRO_OPPORTUNITY_ORDER);
 
 export type ProFilterValues = KeywordFilterValues & {
   maxKgr: string;
-  minScore: string;
+  maxScore: string;
   opportunities: string;
 };
 
 export const EMPTY_PRO_FILTERS: ProFilterValues = {
   ...EMPTY_FILTERS,
   maxKgr: "",
-  minScore: "",
+  maxScore: "",
   opportunities: "",
 };
 
@@ -109,7 +109,7 @@ export function applyProKeywordFiltersAndSort(params: {
     params.filters.opportunities,
   );
   const maxKgr = parseFiniteFilterNumber(params.filters.maxKgr);
-  const minScore = parseFiniteFilterNumber(params.filters.minScore);
+  const maxScore = parseFiniteFilterNumber(params.filters.maxScore);
 
   const filtered = params.rows.filter((row) => {
     if (!matchesCommonKeywordFilters(row, params.filters)) {
@@ -118,7 +118,7 @@ export function applyProKeywordFiltersAndSort(params: {
     if (maxKgr != null && (row.kgr == null || row.kgr > maxKgr)) {
       return false;
     }
-    if (minScore != null && row.totalScore < minScore) {
+    if (maxScore != null && row.totalScore > maxScore) {
       return false;
     }
     if (
@@ -152,12 +152,12 @@ export const KEYWORD_PRO_EXPORT_HEADERS = [
   "KGR",
   "Title Matches",
   "Weak SERP",
-  "Content Score",
-  "Link Score",
-  "Total Score",
-  "Opportunity",
+  "SERP Diff",
+  "Backlink Diff",
+  "Difficulty Score",
+  "Difficulty Tier",
   "Median PR",
-  "Median DR",
+  "Median DA",
   "Median Ref. Domains",
   "Median Spam",
 ];
@@ -252,10 +252,11 @@ export function kgrToneClass(kgr: number | null): string {
   return "text-base-content/75";
 }
 
+/** Smaller score = easier to outrank (matches Discover KD colors). */
 export function opportunityScoreToneClass(score: number): string {
-  if (score >= 75) return "text-success";
-  if (score >= 60) return "text-primary";
-  if (score >= 45) return "text-warning";
+  if (score <= 24) return "text-success";
+  if (score <= 44) return "text-primary";
+  if (score <= 64) return "text-warning";
   return "text-error";
 }
 
@@ -310,6 +311,7 @@ export function mergeProSerpChunk(
         titleMatches,
         weakSerpCount,
         keywordDifficulty: row.keywordDifficulty,
+        serpCount: update.competitors.length || 10,
       });
 
       return {
@@ -344,6 +346,8 @@ export function mergeProBacklinks(
       return {
         ...row,
         competitors: update.competitors,
+        weakSerpCount: update.weakSerpCount,
+        contentScore: update.contentScore,
         medianPageRank: update.medianPageRank,
         medianDomainRank: update.medianDomainRank,
         medianReferringDomains: update.medianReferringDomains,

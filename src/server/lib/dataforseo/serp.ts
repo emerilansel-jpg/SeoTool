@@ -7,7 +7,10 @@ import {
   SerpGoogleOrganicTaskPostRequestInfo,
 } from "dataforseo-client";
 import { serpApi } from "@/server/lib/dataforseo/core";
+import { resolveSerpItemTarget } from "@/server/lib/dataforseo/serp-target";
 import { MAX_TASKS_PER_POST } from "@/server/lib/dataforseo/shared";
+
+export { resolveSerpItemTarget };
 import {
   assertOk,
   buildTaskBilling,
@@ -53,6 +56,7 @@ export const serpSnapshotItemSchema = z
     rank_group: z.number().nullable().optional(),
     rank_absolute: z.number().nullable().optional(),
     domain: z.string().nullable().optional(),
+    website_name: z.string().nullable().optional(),
     title: z.string().nullable().optional(),
     url: z.string().nullable().optional(),
     description: z.string().nullable().optional(),
@@ -186,12 +190,13 @@ export function extractSerpItems(
     .filter((item) => item.type === "organic")
     .slice(0, maxItems)
     .map((item) => {
-      const domain = item.domain?.toLowerCase() ?? null;
+      const resolved = resolveSerpItemTarget(item);
+      const domain = resolved.domain?.toLowerCase() ?? null;
       const isTracked =
         domain != null && (domain === target || domain.endsWith(`.${target}`));
       return {
         rank: item.rank_group ?? item.rank_absolute ?? 0,
-        url: item.url ?? null,
+        url: resolved.url,
         title: item.title ?? null,
         description: item.description ?? null,
         domain,
@@ -206,12 +211,16 @@ function buildRankCheckResult(
 ): RankCheckResult {
   const target = input.targetDomain.toLowerCase();
   const organicMatch = items.find((item) => {
-    if (item.type !== "organic" || item.domain == null) return false;
-    const domain = item.domain.toLowerCase();
+    if (item.type !== "organic") return false;
+    const domain = resolveSerpItemTarget(item).domain;
+    if (!domain) return false;
     return domain === target || domain.endsWith(`.${target}`);
   });
 
   const serpItems = extractSerpItems(items, input.targetDomain);
+  const resolvedMatch = organicMatch
+    ? resolveSerpItemTarget(organicMatch)
+    : null;
 
   return {
     keywordId: input.keywordId,
@@ -222,7 +231,7 @@ function buildRankCheckResult(
     position: organicMatch
       ? (organicMatch.rank_group ?? organicMatch.rank_absolute ?? null)
       : null,
-    url: organicMatch?.url ?? null,
+    url: resolvedMatch?.url ?? organicMatch?.url ?? null,
     serpFeatures: [...new Set(items.map((item) => item.type).filter(Boolean))],
     serpItems,
   };

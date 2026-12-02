@@ -5,9 +5,11 @@ import {
   formatTrendRangeLabel,
 } from "@/client/features/keywords/components";
 import { formatNumber } from "@/client/features/keywords/utils";
-import type {
-  KeywordResearchProMode,
-  KeywordResearchProRow,
+import {
+  WEAK_DOMAIN_RANK_THRESHOLD,
+  type KeywordResearchProCompetitor,
+  type KeywordResearchProMode,
+  type KeywordResearchProRow,
 } from "@/shared/keyword-research-pro";
 import { formatKgr, kgrToneClass } from "./keywordResearchProState";
 
@@ -16,6 +18,26 @@ function formatMetric(value: number | null, maximumFractionDigits = 0): string {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits }).format(
     value,
   );
+}
+
+function weakSpotBadgeText(competitor: KeywordResearchProCompetitor): string {
+  const reasons = competitor.weakReasons ?? [];
+  if (reasons.includes("forum") && reasons.includes("low_da")) {
+    return "Weak · Forum + Low DA";
+  }
+  if (reasons.includes("forum")) return "Weak · Forum";
+  if (reasons.includes("low_da")) return "Weak · Low DA";
+  if (reasons.includes("low_links")) return "Weak · Low Links";
+  return "Weak";
+}
+
+function daToneClass(domainRank: number | null): string {
+  if (domainRank == null) return "text-base-content/50";
+  if (domainRank <= WEAK_DOMAIN_RANK_THRESHOLD) {
+    return "text-success font-semibold";
+  }
+  if (domainRank <= 50) return "text-base-content";
+  return "text-base-content/75";
 }
 
 export function KeywordResearchProSerpPanel({
@@ -75,59 +97,70 @@ export function ProSerpAnalysisBody({
   if (!row) {
     return (
       <div className="text-sm text-base-content/50 text-center py-8">
-        Select a keyword row to inspect its Search Trends and top-10 SERP
-        competitors.
+        Select a keyword row to inspect its Search Trends, website DA/DR, and
+        top-10 SERP Weak Spots.
       </div>
     );
   }
 
   const isFull = mode === "full";
+  const serpTotal = row.competitors.length || 10;
   const exportHeaders = isFull
     ? [
         "Rank",
+        "Website",
+        "Domain",
         "Title",
         "URL",
-        "Domain",
         "Title Match",
         "Weak Signal",
+        "DA",
         "PR",
-        "DR",
         "Backlinks",
         "Ref. Domains",
         "Spam",
         "Trust Proxy",
       ]
-    : ["Rank", "Title", "URL", "Domain", "Title Match", "Weak Signal"];
+    : [
+        "Rank",
+        "Website",
+        "Domain",
+        "Title",
+        "URL",
+        "Title Match",
+        "Weak Signal",
+        "DA",
+      ];
 
-  const exportRows = row.competitors.map((competitor) =>
-    isFull
+  const exportRows = row.competitors.map((competitor) => {
+    const weakLabel = competitor.isWeak
+      ? weakSpotBadgeText(competitor)
+      : "Strong";
+    const base = [
+      competitor.position,
+      competitor.websiteName ?? competitor.domain ?? "",
+      competitor.domain ?? "",
+      competitor.title ?? "",
+      competitor.url ?? "",
+      competitor.exactTitleMatch ? "Exact" : "Gap",
+      weakLabel,
+      competitor.domainRank ?? "",
+    ];
+    return isFull
       ? [
-          competitor.position,
-          competitor.title ?? "",
-          competitor.url ?? "",
-          competitor.domain ?? "",
-          competitor.exactTitleMatch ? "Exact" : "Gap",
-          competitor.isWeak ? "Weak" : "Strong",
+          ...base,
           competitor.pageRank ?? "",
-          competitor.domainRank ?? "",
           competitor.backlinks ?? "",
           competitor.referringDomains ?? "",
           competitor.spamScore ?? "",
           competitor.trustProxy ?? "",
         ]
-      : [
-          competitor.position,
-          competitor.title ?? "",
-          competitor.url ?? "",
-          competitor.domain ?? "",
-          competitor.exactTitleMatch ? "Exact" : "Gap",
-          competitor.isWeak ? "Weak" : "Strong",
-        ],
-  );
+      : base;
+  });
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg border border-base-200 bg-base-200/40 p-2.5 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-lg border border-base-200 bg-base-200/40 p-2.5 text-xs">
         <div>
           <span className="block text-[11px] text-base-content/55">KGR</span>
           <span className={`font-mono ${kgrToneClass(row.kgr)}`}>
@@ -153,7 +186,7 @@ export function ProSerpAnalysisBody({
               ? "…"
               : row.serpStatus === "failed"
                 ? "—"
-                : `${row.titleMatches}/10`}
+                : `${row.titleMatches}/${serpTotal}`}
           </span>
         </div>
         <div>
@@ -165,27 +198,29 @@ export function ProSerpAnalysisBody({
               ? "…"
               : row.serpStatus === "failed"
                 ? "—"
-                : `${row.weakSerpCount}/10`}
+                : `${row.weakSerpCount}/${serpTotal}`}
+          </span>
+        </div>
+        <div>
+          <span className="block text-[11px] text-base-content/55">
+            Median DA
+          </span>
+          <span className={`tabular-nums ${daToneClass(row.medianDomainRank)}`}>
+            {row.serpStatus === "pending"
+              ? "…"
+              : formatMetric(row.medianDomainRank, 1)}
           </span>
         </div>
       </div>
 
       {isFull ? (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg border border-primary/15 bg-primary/[0.04] p-2.5 text-xs">
+        <div className="grid grid-cols-3 gap-2 rounded-lg border border-primary/15 bg-primary/[0.04] p-2.5 text-xs">
           <div>
             <span className="block text-[11px] text-base-content/55">
               Median PR
             </span>
             <span className="font-semibold tabular-nums">
               {formatMetric(row.medianPageRank, 1)}
-            </span>
-          </div>
-          <div>
-            <span className="block text-[11px] text-base-content/55">
-              Median DR
-            </span>
-            <span className="font-semibold tabular-nums">
-              {formatMetric(row.medianDomainRank, 1)}
             </span>
           </div>
           <div>
@@ -224,7 +259,7 @@ export function ProSerpAnalysisBody({
         <div className="space-y-2 py-2">
           <div className="flex items-center gap-2 text-xs text-base-content/60">
             <span className="loading loading-spinner loading-xs" />
-            <span>Loading live SERP competitors &amp; allintitle count…</span>
+            <span>Loading live SERP competitors, DA, and allintitle…</span>
           </div>
           {Array.from({ length: 6 }).map((_, index) => (
             <div
@@ -246,12 +281,17 @@ export function ProSerpAnalysisBody({
             <thead>
               <tr className="text-xs text-base-content/60">
                 <th className="w-7">#</th>
-                <th>Page</th>
+                <th>Website</th>
                 <th>Title</th>
+                <th
+                  className="text-right"
+                  title="Domain Authority / Rank (0-100): smaller means weaker website and easier to outrank."
+                >
+                  DA
+                </th>
                 {isFull ? (
                   <>
                     <th className="text-right">PR</th>
-                    <th className="text-right">DR</th>
                     <th className="text-right">Links</th>
                     <th className="text-right">RD</th>
                     <th className="text-right">Spam</th>
@@ -261,81 +301,98 @@ export function ProSerpAnalysisBody({
               </tr>
             </thead>
             <tbody>
-              {row.competitors.map((competitor) => (
-                <tr
-                  key={`${competitor.position}-${competitor.url ?? competitor.domain ?? "unknown"}`}
-                  className="hover:bg-base-200/50"
-                >
-                  <td className="font-mono text-base-content/50 text-xs">
-                    {competitor.position}
-                  </td>
-                  <td className="min-w-0 max-w-[200px]">
-                    <div className="flex flex-col gap-0.5">
-                      {competitor.url ? (
-                        <a
-                          href={competitor.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-medium text-primary hover:underline truncate flex items-center gap-1"
-                          title={competitor.title ?? competitor.url}
-                        >
-                          <span className="truncate">
-                            {competitor.title || competitor.url}
+              {row.competitors.map((competitor) => {
+                const domainLabel = competitor.domain ?? "Unknown domain";
+                const showSiteName =
+                  competitor.websiteName &&
+                  competitor.websiteName.toLowerCase() !==
+                    domainLabel.toLowerCase();
+                return (
+                  <tr
+                    key={`${competitor.position}-${competitor.url ?? domainLabel}`}
+                    className="hover:bg-base-200/50"
+                  >
+                    <td className="font-mono text-base-content/50 text-xs">
+                      {competitor.position}
+                    </td>
+                    <td className="min-w-0 max-w-[215px]">
+                      <div className="flex flex-col gap-0.5">
+                        {competitor.url ? (
+                          <a
+                            href={competitor.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium text-primary hover:underline truncate flex items-center gap-1"
+                            title={competitor.title ?? competitor.url}
+                          >
+                            <span className="truncate">
+                              {competitor.title || competitor.url}
+                            </span>
+                            <ExternalLink className="size-3 shrink-0 opacity-40" />
+                          </a>
+                        ) : (
+                          <span className="font-medium truncate">
+                            {competitor.title ?? domainLabel}
                           </span>
-                          <ExternalLink className="size-3 shrink-0 opacity-40" />
-                        </a>
-                      ) : (
-                        <span className="font-medium truncate">
-                          {competitor.title ?? competitor.domain ?? "Unknown"}
-                        </span>
-                      )}
-                      <div className="flex items-center gap-1.5 text-[11px] text-base-content/50">
-                        <span className="truncate">
-                          {competitor.domain ?? "Unknown domain"}
-                        </span>
-                        {competitor.isWeak ? (
-                          <span className="rounded bg-success/15 px-1 py-0.2 text-[10px] font-semibold text-success shrink-0">
-                            Weak
+                        )}
+                        <div className="flex flex-wrap items-center gap-1 text-[11px] text-base-content/60">
+                          {showSiteName ? (
+                            <span className="font-medium text-base-content/80 truncate max-w-[110px]">
+                              {competitor.websiteName}
+                            </span>
+                          ) : null}
+                          {showSiteName ? (
+                            <span className="text-base-content/35">·</span>
+                          ) : null}
+                          <span className="truncate max-w-[130px]">
+                            {domainLabel}
                           </span>
-                        ) : null}
+                          {competitor.isWeak ? (
+                            <span className="rounded bg-success/15 px-1 py-0.2 text-[10px] font-semibold text-success shrink-0">
+                              {weakSpotBadgeText(competitor)}
+                            </span>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap">
-                    <span
-                      className={`badge badge-xs ${
-                        competitor.exactTitleMatch
-                          ? "badge-ghost"
-                          : "border-success/30 bg-success/15 text-success"
-                      }`}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      <span
+                        className={`badge badge-xs ${
+                          competitor.exactTitleMatch
+                            ? "badge-ghost"
+                            : "border-success/30 bg-success/15 text-success"
+                        }`}
+                      >
+                        {competitor.exactTitleMatch ? "Exact" : "Gap"}
+                      </span>
+                    </td>
+                    <td
+                      className={`text-right tabular-nums ${daToneClass(competitor.domainRank)}`}
                     >
-                      {competitor.exactTitleMatch ? "Exact" : "Gap"}
-                    </span>
-                  </td>
-                  {isFull ? (
-                    <>
-                      <td className="text-right tabular-nums">
-                        {formatMetric(competitor.pageRank)}
-                      </td>
-                      <td className="text-right tabular-nums">
-                        {formatMetric(competitor.domainRank)}
-                      </td>
-                      <td className="text-right tabular-nums">
-                        {formatMetric(competitor.backlinks)}
-                      </td>
-                      <td className="text-right tabular-nums">
-                        {formatMetric(competitor.referringDomains)}
-                      </td>
-                      <td className="text-right tabular-nums">
-                        {formatMetric(competitor.spamScore)}
-                      </td>
-                      <td className="text-right tabular-nums">
-                        {formatMetric(competitor.trustProxy)}
-                      </td>
-                    </>
-                  ) : null}
-                </tr>
-              ))}
+                      {formatMetric(competitor.domainRank)}
+                    </td>
+                    {isFull ? (
+                      <>
+                        <td className="text-right tabular-nums">
+                          {formatMetric(competitor.pageRank)}
+                        </td>
+                        <td className="text-right tabular-nums">
+                          {formatMetric(competitor.backlinks)}
+                        </td>
+                        <td className="text-right tabular-nums">
+                          {formatMetric(competitor.referringDomains)}
+                        </td>
+                        <td className="text-right tabular-nums">
+                          {formatMetric(competitor.spamScore)}
+                        </td>
+                        <td className="text-right tabular-nums">
+                          {formatMetric(competitor.trustProxy)}
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -345,8 +402,8 @@ export function ProSerpAnalysisBody({
         <Sparkles className="size-3.5 shrink-0 mt-0.5 text-primary" />
         <span>
           {isFull
-            ? "“Trust proxy” is SeoTool's transparent rank/spam indicator—not Majestic Trust Flow. We do not relabel unavailable third-party metrics."
-            : "Basic depth scores title gaps, weak domains, KGR, and content competition. Switch to Full + backlinks to inspect PR, DR, backlinks, referring domains, and spam scores."}
+            ? "Lower DA, PR, links, referring domains, KGR & Score indicate weaker competitors and easier rankings. “Trust proxy” is SeoTool's rank/spam indicator."
+            : "Weak Spots flag forums/UGC platforms and low-authority websites (DA <= 25). Smaller DA, KGR & Score mean easier competition to outrank."}
         </span>
       </div>
     </div>

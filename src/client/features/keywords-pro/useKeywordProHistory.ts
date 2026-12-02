@@ -13,6 +13,7 @@ const monthlySearchSchema = z.object({
 const competitorSchema = z.object({
   position: z.number(),
   title: z.string().nullable(),
+  websiteName: z.string().nullable().optional(),
   url: z.string().nullable(),
   domain: z.string().nullable(),
   exactTitleMatch: z.boolean(),
@@ -23,6 +24,7 @@ const competitorSchema = z.object({
   spamScore: z.number().nullable(),
   trustProxy: z.number().nullable(),
   isWeak: z.boolean(),
+  weakReasons: z.array(z.enum(["forum", "low_da", "low_links"])).optional(),
 });
 
 const rowSchema = z
@@ -63,7 +65,7 @@ const resultSchema: z.ZodType<KeywordResearchProResult> = z.object({
   estimatedRawCostUsd: z.number(),
   estimatedSeoToolChargeUsd: z.number(),
   estimatedTotalOutlayUsd: z.number(),
-  methodologyVersion: z.literal("krp-v1"),
+  methodologyVersion: z.literal("krp-v2"),
 });
 
 export type KeywordProHistoryItem = {
