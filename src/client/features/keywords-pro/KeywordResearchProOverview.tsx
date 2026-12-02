@@ -32,16 +32,27 @@ export function ProOverviewStats({
           <span className="font-bold text-base truncate max-w-[240px] capitalize">
             {row.keyword}
           </span>
-          <span
-            className={`inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums ${opportunityBadgeClass(row.opportunity)}`}
-            title="Opportunity total score"
-          >
-            <span className={opportunityScoreToneClass(row.totalScore)}>
-              {row.totalScore}
+          {row.serpStatus === "pending" ? (
+            <span className="badge badge-xs badge-ghost gap-1">
+              <span className="loading loading-spinner loading-xs" />
+              Analyzing SERP
             </span>
-            <span className="mx-1 opacity-40">·</span>
-            <span>{row.opportunity}</span>
-          </span>
+          ) : row.serpStatus === "failed" ? (
+            <span className="badge badge-xs badge-outline text-base-content/60">
+              SERP unavailable
+            </span>
+          ) : (
+            <span
+              className={`inline-flex items-center justify-center rounded-full border px-2 py-0.5 text-xs font-bold tabular-nums ${opportunityBadgeClass(row.opportunity)}`}
+              title="Opportunity total score"
+            >
+              <span className={opportunityScoreToneClass(row.totalScore)}>
+                {row.totalScore}
+              </span>
+              <span className="mx-1 opacity-40">·</span>
+              <span>{row.opportunity}</span>
+            </span>
+          )}
         </div>
 
         <div className="hidden sm:block w-px h-5 bg-base-300 shrink-0" />
@@ -97,30 +108,53 @@ export function ProOverviewStats({
         <span>
           KGR:{" "}
           <span className={`font-mono ${kgrToneClass(row.kgr)}`}>
-            {formatKgr(row.kgr)}
+            {row.serpStatus === "pending" ? "…" : formatKgr(row.kgr)}
           </span>
         </span>
         <span>
           Allintitle:{" "}
           <strong className="tabular-nums">
-            {formatNumber(row.allintitleCount)}
+            {row.serpStatus === "pending"
+              ? "…"
+              : formatNumber(row.allintitleCount)}
           </strong>
         </span>
         <span>
           Title gaps:{" "}
-          <strong className="tabular-nums">{10 - row.titleMatches}/10</strong>
+          <strong className="tabular-nums">
+            {row.serpStatus === "pending"
+              ? "…"
+              : row.serpStatus === "failed"
+                ? "—"
+                : `${10 - row.titleMatches}/10`}
+          </strong>
         </span>
         <span>
           Weak SERP:{" "}
-          <strong className="tabular-nums">{row.weakSerpCount}/10</strong>
+          <strong className="tabular-nums">
+            {row.serpStatus === "pending"
+              ? "…"
+              : row.serpStatus === "failed"
+                ? "—"
+                : `${row.weakSerpCount}/10`}
+          </strong>
         </span>
         <span>
-          Content: <strong className="tabular-nums">{row.contentScore}</strong>
+          Content:{" "}
+          <strong className="tabular-nums">
+            {row.serpStatus === "pending"
+              ? "…"
+              : row.serpStatus === "failed"
+                ? "—"
+                : row.contentScore}
+          </strong>
         </span>
         {mode === "full" ? (
           <span>
             Links:{" "}
-            <strong className="tabular-nums">{row.linkScore ?? "—"}</strong>
+            <strong className="tabular-nums">
+              {row.serpStatus === "pending" ? "…" : (row.linkScore ?? "—")}
+            </strong>
           </span>
         ) : null}
       </div>

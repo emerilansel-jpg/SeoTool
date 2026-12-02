@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
-import type { KeywordResearchProRow } from "@/shared/keyword-research-pro";
+import type {
+  KeywordResearchProResult,
+  KeywordResearchProRow,
+} from "@/shared/keyword-research-pro";
 import { saveKeywordsSchema } from "@/types/schemas/keywords";
 import {
   applyProKeywordFiltersAndSort,
   buildProSaveKeywordsInput,
+  chunkProKeywords,
   EMPTY_PRO_FILTERS,
   keywordProExportRow,
+  markPendingProRowsFailed,
+  mergeProBacklinks,
+  mergeProSerpChunk,
 } from "./keywordResearchProState";
 
 function makeProRow(
@@ -202,5 +209,99 @@ describe("keywordResearchProState", () => {
       12,
       8,
     ]);
+  });
+
+  it("chunks keywords and progressively merges SERP, backlinks, and failure states", () => {
+    expect(chunkProKeywords(["a", "b", "c", "d", "e"], 3)).toEqual([
+      ["a", "b", "c"],
+      ["d", "e"],
+    ]);
+
+    const initial: KeywordResearchProResult = {
+      mode: "full",
+      billingMode: "standard",
+      locationCode: 2840,
+      languageCode: "en",
+      rows: [
+        makeProRow({
+          keyword: "kw one",
+          searchVolume: 100,
+          allintitleCount: null,
+          kgr: null,
+          titleMatches: 0,
+          weakSerpCount: 0,
+          contentScore: 0,
+          totalScore: 0,
+          serpStatus: "pending",
+        }),
+        makeProRow({
+          keyword: "kw two",
+          searchVolume: 200,
+          allintitleCount: null,
+          kgr: null,
+          titleMatches: 0,
+          weakSerpCount: 0,
+          contentScore: 0,
+          totalScore: 0,
+          serpStatus: "pending",
+        }),
+      ],
+      estimatedRawCostUsd: 0.12,
+      estimatedSeoToolChargeUsd: 0.15,
+      estimatedTotalOutlayUsd: 0.15,
+      methodologyVersion: "krp-v1",
+    };
+
+    const afterSerp = mergeProSerpChunk(initial, [
+      {
+        keyword: "kw one",
+        allintitleCount: 10,
+        serpStatus: "ready",
+        competitors: [
+          {
+            position: 1,
+            title: "Other guide",
+            url: "https://reddit.com/r/seo",
+            domain: "reddit.com",
+            exactTitleMatch: false,
+            pageRank: null,
+            domainRank: null,
+            backlinks: null,
+            referringDomains: null,
+            spamScore: null,
+            trustProxy: null,
+            isWeak: true,
+          },
+        ],
+      },
+    ]);
+
+    expect(afterSerp.rows[0].kgr).toBe(0.1);
+    expect(afterSerp.rows[0].serpStatus).toBe("ready");
+    expect(afterSerp.rows[0].weakSerpCount).toBe(1);
+    expect(afterSerp.rows[0].contentScore).toBeGreaterThan(0);
+    expect(afterSerp.rows[1].serpStatus).toBe("pending");
+
+    const afterBacklinks = mergeProBacklinks(afterSerp, [
+      {
+        keyword: "kw one",
+        competitors: afterSerp.rows[0].competitors,
+        medianPageRank: 12,
+        medianDomainRank: 45,
+        medianReferringDomains: 4,
+        medianSpamScore: 6,
+        linkScore: 78,
+        totalScore: 76,
+        opportunity: "Very easy",
+      },
+    ]);
+
+    expect(afterBacklinks.rows[0].linkScore).toBe(78);
+    expect(afterBacklinks.rows[0].totalScore).toBe(76);
+    expect(afterBacklinks.rows[0].opportunity).toBe("Very easy");
+
+    const afterFailure = markPendingProRowsFailed(afterBacklinks);
+    expect(afterFailure.rows[0].serpStatus).toBe("ready");
+    expect(afterFailure.rows[1].serpStatus).toBe("failed");
   });
 });

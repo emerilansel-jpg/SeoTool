@@ -47,6 +47,7 @@ const rowSchema = z
     medianReferringDomains: z.number().nullable(),
     medianSpamScore: z.number().nullable(),
     competitors: z.array(competitorSchema),
+    serpStatus: z.enum(["pending", "ready", "partial", "failed"]).optional(),
   })
   .transform((row) => ({
     ...row,

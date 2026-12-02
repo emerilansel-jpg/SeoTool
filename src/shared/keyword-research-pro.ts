@@ -2,6 +2,11 @@ import type { KeywordIntent, MonthlySearch } from "@/types/keywords";
 
 export type KeywordResearchProMode = "basic" | "full";
 export type KeywordResearchProBillingMode = "standard" | "byok";
+export type KeywordResearchProSerpStatus =
+  | "pending"
+  | "ready"
+  | "partial"
+  | "failed";
 
 export type KeywordResearchProCompetitor = {
   position: number;
@@ -41,6 +46,26 @@ export type KeywordResearchProRow = {
   medianReferringDomains: number | null;
   medianSpamScore: number | null;
   competitors: KeywordResearchProCompetitor[];
+  serpStatus?: KeywordResearchProSerpStatus;
+};
+
+export type KeywordResearchProSerpChunkItem = {
+  keyword: string;
+  allintitleCount: number | null;
+  competitors: KeywordResearchProCompetitor[];
+  serpStatus: Exclude<KeywordResearchProSerpStatus, "pending">;
+};
+
+export type KeywordResearchProBacklinkEnrichment = {
+  keyword: string;
+  competitors: KeywordResearchProCompetitor[];
+  medianPageRank: number | null;
+  medianDomainRank: number | null;
+  medianReferringDomains: number | null;
+  medianSpamScore: number | null;
+  linkScore: number | null;
+  totalScore: number;
+  opportunity: KeywordResearchProRow["opportunity"];
 };
 
 export type KeywordResearchProResult = {

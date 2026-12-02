@@ -27,8 +27,56 @@ export const keywordResearchProSchema = z
     }
   });
 
+export const keywordResearchProSerpChunkSchema = z.object({
+  projectId: z.string().min(1),
+  keywords: z.array(z.string().trim().min(1).max(200)).min(1).max(5),
+  locationCode: z.number().int().positive().optional(),
+  languageCode: z.string().min(2).max(8).optional(),
+  billingMode: z.enum(["standard", "byok"]).default("standard"),
+  byokCredential: byokCredentialSchema.optional(),
+});
+
+const proCompetitorBacklinkInputSchema = z.object({
+  position: z.number(),
+  title: z.string().nullable(),
+  url: z.string().nullable(),
+  domain: z.string().nullable(),
+  exactTitleMatch: z.boolean(),
+  isWeak: z.boolean(),
+});
+
+export const keywordResearchProBacklinksSchema = z.object({
+  projectId: z.string().min(1),
+  billingMode: z.enum(["standard", "byok"]).default("standard"),
+  byokCredential: byokCredentialSchema.optional(),
+  rows: z
+    .array(
+      z.object({
+        keyword: z.string().trim().min(1).max(200),
+        contentScore: z.number(),
+        weakSerpCount: z.number(),
+        competitors: z.array(proCompetitorBacklinkInputSchema).max(10),
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+
 export type KeywordResearchProInput = z.infer<typeof keywordResearchProSchema>;
 export type ResolvedKeywordResearchProInput = KeywordResearchProInput & {
   locationCode: number;
   languageCode: string;
 };
+
+export type KeywordResearchProSerpChunkInput = z.infer<
+  typeof keywordResearchProSerpChunkSchema
+>;
+export type ResolvedKeywordResearchProSerpChunkInput =
+  KeywordResearchProSerpChunkInput & {
+    locationCode: number;
+    languageCode: string;
+  };
+
+export type KeywordResearchProBacklinksInput = z.infer<
+  typeof keywordResearchProBacklinksSchema
+>;

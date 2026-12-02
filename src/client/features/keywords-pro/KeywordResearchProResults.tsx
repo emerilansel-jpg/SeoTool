@@ -16,6 +16,7 @@ import type {
   KeywordResearchProResult,
   KeywordResearchProRow,
 } from "@/shared/keyword-research-pro";
+import { buildProRunSignature } from "./useKeywordProHistory";
 import { ProOverviewStats, ProSaveDialog } from "./KeywordResearchProOverview";
 import { ProTableCard } from "./KeywordResearchProParts";
 import { KeywordResearchProSerpPanel } from "./KeywordResearchProSerpPanel";
@@ -34,9 +35,10 @@ import {
 type Props = {
   projectId: string;
   result: KeywordResearchProResult;
+  progressLabel?: string | null;
 };
 
-export function ResearchResults({ projectId, result }: Props) {
+export function ResearchResults({ projectId, result, progressLabel }: Props) {
   const [filters, setFilters] = useState<ProFilterValues>(EMPTY_PRO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const [sortField, setSortField] = useState<ProSortField>("totalScore");
@@ -52,12 +54,15 @@ export function ResearchResults({ projectId, result }: Props) {
   const [savedKeywords, setSavedKeywords] = useState<Set<string>>(new Set());
 
   const saveMutation = useKeywordSaveMutation(projectId);
+  const runSignature = useMemo(() => buildProRunSignature(result), [result]);
 
   useEffect(() => {
     setSelectedRows(new Set());
     setFocusedKeyword(result.rows[0]?.keyword ?? null);
     setSaveTargetRows(null);
-  }, [result]);
+    // Reset only when switching to a different keyword batch, not as chunks stream in.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [runSignature]);
 
   const filteredRows = useMemo(
     () =>
@@ -216,7 +221,16 @@ export function ResearchResults({ projectId, result }: Props) {
   );
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden w-full">
+    <div className="flex-1 flex flex-col overflow-hidden w-full gap-3">
+      {progressLabel ? (
+        <div
+          role="status"
+          className="flex items-center gap-2.5 rounded-xl border border-primary/25 bg-primary/[0.05] px-4 py-2.5 text-sm text-base-content"
+        >
+          <span className="loading loading-spinner loading-xs text-primary shrink-0" />
+          <span className="font-medium">{progressLabel}</span>
+        </div>
+      ) : null}
       <div className="hidden md:flex flex-col xl:flex-row gap-4">
         <div className="order-2 xl:order-1 flex flex-col min-w-0 gap-2 xl:basis-3/5">
           {activeRow ? (

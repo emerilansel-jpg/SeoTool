@@ -1,19 +1,17 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { KeyRound, Search } from "lucide-react";
-import { toast } from "sonner";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { AlertCircle, KeyRound, Search } from "lucide-react";
 import { KeywordResearchLoadingState } from "@/client/features/keywords/page/KeywordResearchLoadingState";
-import { getStandardErrorMessage } from "@/client/lib/error-messages";
 import { isHostedClientAuthMode } from "@/lib/auth-mode";
 import { getByokSettings } from "@/serverFunctions/byok";
-import { researchKeywordsPro } from "@/serverFunctions/keyword-research-pro";
 import { getMembershipStatus } from "@/serverFunctions/membership";
+import { BILLING_ROUTE } from "@/shared/billing";
 import { LOCATION_OPTIONS } from "@/shared/keyword-locations";
 import {
   estimateKeywordResearchProCost,
   type KeywordResearchProBillingMode,
   type KeywordResearchProMode,
-  type KeywordResearchProResult,
 } from "@/shared/keyword-research-pro";
 import {
   ProByokStatus,
@@ -25,6 +23,7 @@ import {
   buildProRunSignature,
   useKeywordProHistory,
 } from "./useKeywordProHistory";
+import { useKeywordProRunner } from "./useKeywordProRunner";
 
 type Props = {
   projectId: string;
@@ -89,8 +88,6 @@ export function KeywordResearchProPage({ projectId }: Props) {
   const [activeRunSignature, setActiveRunSignature] = useState<string | null>(
     null,
   );
-  const [latestResult, setLatestResult] =
-    useState<KeywordResearchProResult | null>(null);
   const hasAutoSelectedHistoryRef = useRef(false);
 
   useEffect(() => {
@@ -111,44 +108,37 @@ export function KeywordResearchProPage({ projectId }: Props) {
     mode,
     billingMode,
   );
-  const mutation = useMutation({
-    mutationFn: () =>
-      researchKeywordsPro({
-        data: {
-          projectId,
-          keywords,
-          mode,
-          billingMode,
-          locationCode,
-        },
-      }),
-    onSuccess: (result) => {
-      addRun(result);
-      setLatestResult(result);
-      setActiveRunSignature(buildProRunSignature(result));
-    },
-    onError: (error) =>
-      toast.error(
-        getStandardErrorMessage(
-          error,
-          "Keyword research could not be completed",
-        ),
-      ),
+
+  const {
+    latestResult,
+    setLatestResult,
+    isResearching,
+    progressLabel,
+    researchError,
+    runProResearch,
+  } = useKeywordProRunner({
+    projectId,
+    keywords,
+    mode,
+    billingMode,
+    locationCode,
+    byokConfigured: Boolean(byokQuery.data?.dataforseoConfigured),
+    addRun,
+    onSelectSignature: setActiveRunSignature,
   });
 
   const activeResult = useMemo(() => {
     if (!activeRunSignature) return null;
-    const fromHistory = runHistory.find(
-      (item) => item.signature === activeRunSignature,
-    )?.result;
-    if (fromHistory) return fromHistory;
     if (
       latestResult &&
       buildProRunSignature(latestResult) === activeRunSignature
     ) {
       return latestResult;
     }
-    return null;
+    return (
+      runHistory.find((item) => item.signature === activeRunSignature)
+        ?.result ?? null
+    );
   }, [activeRunSignature, latestResult, runHistory]);
 
   const handleCloseRunTab = (signature: string, timestamp: number) => {
@@ -177,14 +167,7 @@ export function KeywordResearchProPage({ projectId }: Props) {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (keywords.length === 0) return;
-    if (billingMode === "byok" && !byokQuery.data?.dataforseoConfigured) {
-      toast.error(
-        "Please configure your Search API key in Settings > BYOK Integrations",
-      );
-      return;
-    }
-    mutation.mutate();
+    void runProResearch();
   }
 
   return (
@@ -309,17 +292,17 @@ export function KeywordResearchProPage({ projectId }: Props) {
             type="submit"
             className="btn btn-primary min-w-40"
             disabled={
-              mutation.isPending ||
+              isResearching ||
               keywords.length === 0 ||
               (billingMode === "byok" && !byokQuery.data?.dataforseoConfigured)
             }
           >
-            {mutation.isPending ? (
+            {isResearching ? (
               <span className="loading loading-spinner loading-sm" />
             ) : (
               <Search className="size-4" />
             )}
-            {mutation.isPending ? "Researching…" : "Run research"}
+            {isResearching ? "Researching…" : "Run research"}
           </button>
         </div>
       </form>
@@ -331,10 +314,51 @@ export function KeywordResearchProPage({ projectId }: Props) {
         onClose={handleCloseRunTab}
       />
 
-      {mutation.isPending ? (
-        <KeywordResearchLoadingState />
+      {researchError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-error/30 bg-error/10 p-4 text-error space-y-3"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 size-4 shrink-0" />
+            <p className="text-sm">{researchError.message}</p>
+          </div>
+          {researchError.isCreditsError ? (
+            <Link to={BILLING_ROUTE} className="btn btn-sm">
+              Go to Billing
+            </Link>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => void runProResearch()}
+              disabled={isResearching || keywords.length === 0}
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {isResearching && !activeResult ? (
+        <div className="space-y-3">
+          {progressLabel ? (
+            <div
+              role="status"
+              className="flex items-center gap-2.5 rounded-xl border border-primary/25 bg-primary/[0.05] px-4 py-2.5 text-sm text-base-content"
+            >
+              <span className="loading loading-spinner loading-xs text-primary shrink-0" />
+              <span className="font-medium">{progressLabel}</span>
+            </div>
+          ) : null}
+          <KeywordResearchLoadingState />
+        </div>
       ) : activeResult ? (
-        <ResearchResults projectId={projectId} result={activeResult} />
+        <ResearchResults
+          projectId={projectId}
+          result={activeResult}
+          progressLabel={isResearching ? progressLabel : null}
+        />
       ) : null}
     </div>
   );

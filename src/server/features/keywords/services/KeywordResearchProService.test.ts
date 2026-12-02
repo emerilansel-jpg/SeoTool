@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingCustomerContext } from "@/server/billing/subscription";
+import { DataforseoChargedTaskError } from "@/server/lib/dataforseo/envelope";
 
 const mocks = vi.hoisted(() => ({
   keywordOverview: vi.fn(),
@@ -118,6 +119,7 @@ describe("KeywordResearchProService", () => {
       titleMatches: 1,
       weakSerpCount: 1,
       linkScore: null,
+      serpStatus: "ready",
     });
   });
 
@@ -169,6 +171,128 @@ describe("KeywordResearchProService", () => {
       referringDomains: 6,
       spamScore: 5,
       trustProxy: 27,
+    });
+  });
+
+  it("supports staged overview -> SERP chunk (with transient retry/partial fallback) -> backlinks", async () => {
+    const overview = await KeywordResearchProService.researchOverview(
+      {
+        projectId: "proj-1",
+        keywords: ["local seo audit"],
+        locationCode: 2840,
+        languageCode: "en",
+        mode: "full",
+        billingMode: "standard",
+      },
+      customer,
+    );
+
+    expect(overview.rows[0]).toMatchObject({
+      keyword: "local seo audit",
+      searchVolume: 180,
+      cpc: 4.5,
+      intent: "commercial",
+      serpStatus: "pending",
+    });
+
+    // Simulate transient Internal SE Server Error on allintitle twice, while regular SERP succeeds on retry
+    let regularAttempts = 0;
+    mocks.serpCompetition.mockImplementation(
+      ({ keyword }: { keyword: string }) => {
+        if (keyword.startsWith("allintitle:")) {
+          return Promise.reject(
+            new DataforseoChargedTaskError("Internal SE Server Error.", {
+              path: ["v3", "serp", "google", "organic", "live", "advanced"],
+              costUsd: 0,
+            }),
+          );
+        }
+        regularAttempts += 1;
+        if (regularAttempts === 1) {
+          return Promise.reject(
+            new DataforseoChargedTaskError("Internal SE Server Error.", {
+              path: ["v3", "serp", "google", "organic", "live", "advanced"],
+              costUsd: 0,
+            }),
+          );
+        }
+        return Promise.resolve({
+          seResultsCount: 1000,
+          items: [
+            {
+              type: "organic",
+              rank_group: 1,
+              title: "How to do a Local SEO Audit",
+              url: "https://example.com/local-seo-audit",
+              domain: "example.com",
+            },
+          ],
+        });
+      },
+    );
+
+    const chunk = await KeywordResearchProService.researchSerpChunk(
+      {
+        projectId: "proj-1",
+        keywords: ["local seo audit"],
+        locationCode: 2840,
+        languageCode: "en",
+        billingMode: "standard",
+      },
+      customer,
+    );
+
+    expect(chunk[0]).toMatchObject({
+      keyword: "local seo audit",
+      allintitleCount: null,
+      serpStatus: "partial",
+    });
+    expect(chunk[0].competitors).toHaveLength(1);
+
+    mocks.bulkRanks.mockResolvedValue([
+      { target: "https://example.com/local-seo-audit", rank: 20 },
+      { target: "example.com", rank: 30 },
+    ]);
+    mocks.bulkBacklinks.mockResolvedValue([
+      { target: "https://example.com/local-seo-audit", backlinks: 10 },
+    ]);
+    mocks.bulkSpamScores.mockResolvedValue([
+      { target: "https://example.com/local-seo-audit", spam_score: 4 },
+    ]);
+    mocks.bulkReferringDomains.mockResolvedValue([
+      { target: "https://example.com/local-seo-audit", referring_domains: 5 },
+    ]);
+
+    const enriched = await KeywordResearchProService.enrichBacklinks(
+      {
+        projectId: "proj-1",
+        billingMode: "standard",
+        rows: [
+          {
+            keyword: "local seo audit",
+            contentScore: 70,
+            weakSerpCount: 0,
+            competitors: chunk[0].competitors.map((c) => ({
+              position: c.position,
+              title: c.title,
+              url: c.url,
+              domain: c.domain,
+              exactTitleMatch: c.exactTitleMatch,
+              isWeak: c.isWeak,
+            })),
+          },
+        ],
+      },
+      customer,
+    );
+
+    expect(enriched[0].linkScore).toEqual(expect.any(Number));
+    expect(enriched[0].competitors[0]).toMatchObject({
+      pageRank: 20,
+      domainRank: 30,
+      backlinks: 10,
+      referringDomains: 5,
+      spamScore: 4,
     });
   });
 });

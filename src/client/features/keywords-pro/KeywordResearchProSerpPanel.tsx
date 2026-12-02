@@ -131,7 +131,7 @@ export function ProSerpAnalysisBody({
         <div>
           <span className="block text-[11px] text-base-content/55">KGR</span>
           <span className={`font-mono ${kgrToneClass(row.kgr)}`}>
-            {formatKgr(row.kgr)}
+            {row.serpStatus === "pending" ? "…" : formatKgr(row.kgr)}
           </span>
         </div>
         <div>
@@ -139,7 +139,9 @@ export function ProSerpAnalysisBody({
             Allintitle
           </span>
           <span className="font-semibold tabular-nums">
-            {formatNumber(row.allintitleCount)}
+            {row.serpStatus === "pending"
+              ? "…"
+              : formatNumber(row.allintitleCount)}
           </span>
         </div>
         <div>
@@ -147,7 +149,11 @@ export function ProSerpAnalysisBody({
             Title matches
           </span>
           <span className="font-semibold tabular-nums">
-            {row.titleMatches}/10
+            {row.serpStatus === "pending"
+              ? "…"
+              : row.serpStatus === "failed"
+                ? "—"
+                : `${row.titleMatches}/10`}
           </span>
         </div>
         <div>
@@ -155,7 +161,11 @@ export function ProSerpAnalysisBody({
             Weak SERP
           </span>
           <span className="font-semibold tabular-nums">
-            {row.weakSerpCount}/10
+            {row.serpStatus === "pending"
+              ? "…"
+              : row.serpStatus === "failed"
+                ? "—"
+                : `${row.weakSerpCount}/10`}
           </span>
         </div>
       </div>
@@ -210,9 +220,25 @@ export function ProSerpAnalysisBody({
         ) : null}
       </div>
 
-      {row.competitors.length === 0 ? (
-        <div className="text-sm text-base-content/50 text-center py-6">
-          No organic SERP competitors were returned for this keyword.
+      {row.serpStatus === "pending" ? (
+        <div className="space-y-2 py-2">
+          <div className="flex items-center gap-2 text-xs text-base-content/60">
+            <span className="loading loading-spinner loading-xs" />
+            <span>Loading live SERP competitors &amp; allintitle count…</span>
+          </div>
+          {Array.from({ length: 6 }).map((_, index) => (
+            <div
+              key={index}
+              className="h-7 rounded bg-base-200 animate-pulse"
+              style={{ animationDelay: `${index * 60}ms` }}
+            />
+          ))}
+        </div>
+      ) : row.competitors.length === 0 ? (
+        <div className="text-sm text-base-content/55 text-center py-6">
+          {row.serpStatus === "failed" || row.serpStatus === "partial"
+            ? "Live SERP competitors could not be fetched from the search provider for this keyword."
+            : "No organic SERP competitors were returned for this keyword."}
         </div>
       ) : (
         <div className="overflow-x-auto">

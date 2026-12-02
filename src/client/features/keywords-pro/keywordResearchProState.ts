@@ -5,7 +5,15 @@ import {
   type KeywordFilterValues,
 } from "@/client/features/keywords/keywordResearchTypes";
 import { buildCsv, type CsvValue, downloadCsv } from "@/client/lib/csv";
-import type { KeywordResearchProRow } from "@/shared/keyword-research-pro";
+import {
+  calculateContentScore,
+  calculateKgr,
+  opportunityLabel,
+  type KeywordResearchProBacklinkEnrichment,
+  type KeywordResearchProResult,
+  type KeywordResearchProRow,
+  type KeywordResearchProSerpChunkItem,
+} from "@/shared/keyword-research-pro";
 import type { SaveKeywordsInput } from "@/types/schemas/keywords";
 
 export type ProSortField =
@@ -262,4 +270,99 @@ export function opportunityBadgeClass(opportunity: ProOpportunity): string {
     case "Competitive":
       return "border-error/30 bg-error/15 text-error";
   }
+}
+
+export function chunkProKeywords(
+  keywords: readonly string[],
+  chunkSize = 3,
+): string[][] {
+  const chunks: string[][] = [];
+  for (let i = 0; i < keywords.length; i += chunkSize) {
+    chunks.push(keywords.slice(i, i + chunkSize));
+  }
+  return chunks;
+}
+
+export function mergeProSerpChunk(
+  result: KeywordResearchProResult,
+  chunkItems: readonly KeywordResearchProSerpChunkItem[],
+): KeywordResearchProResult {
+  const byKeyword = new Map(
+    chunkItems.map((item) => [item.keyword.toLocaleLowerCase(), item]),
+  );
+
+  return {
+    ...result,
+    rows: result.rows.map((row) => {
+      const update = byKeyword.get(row.keyword.toLocaleLowerCase());
+      if (!update) return row;
+
+      const allintitleCount = update.allintitleCount;
+      const kgr = calculateKgr(allintitleCount, row.searchVolume);
+      const titleMatches = update.competitors.filter(
+        (competitor) => competitor.exactTitleMatch,
+      ).length;
+      const weakSerpCount = update.competitors.filter(
+        (competitor) => competitor.isWeak,
+      ).length;
+      const contentScore = calculateContentScore({
+        kgr,
+        titleMatches,
+        weakSerpCount,
+        keywordDifficulty: row.keywordDifficulty,
+      });
+
+      return {
+        ...row,
+        allintitleCount,
+        kgr,
+        titleMatches,
+        weakSerpCount,
+        contentScore,
+        totalScore: contentScore,
+        opportunity: opportunityLabel(contentScore),
+        competitors: update.competitors,
+        serpStatus: update.serpStatus,
+      };
+    }),
+  };
+}
+
+export function mergeProBacklinks(
+  result: KeywordResearchProResult,
+  enrichments: readonly KeywordResearchProBacklinkEnrichment[],
+): KeywordResearchProResult {
+  const byKeyword = new Map(
+    enrichments.map((item) => [item.keyword.toLocaleLowerCase(), item]),
+  );
+
+  return {
+    ...result,
+    rows: result.rows.map((row) => {
+      const update = byKeyword.get(row.keyword.toLocaleLowerCase());
+      if (!update) return row;
+      return {
+        ...row,
+        competitors: update.competitors,
+        medianPageRank: update.medianPageRank,
+        medianDomainRank: update.medianDomainRank,
+        medianReferringDomains: update.medianReferringDomains,
+        medianSpamScore: update.medianSpamScore,
+        linkScore: update.linkScore,
+        totalScore: update.totalScore,
+        opportunity: update.opportunity,
+      };
+    }),
+  };
+}
+
+export function markPendingProRowsFailed(
+  result: KeywordResearchProResult,
+): KeywordResearchProResult {
+  return {
+    ...result,
+    rows: result.rows.map((row) =>
+      row.serpStatus === "pending" ? { ...row, serpStatus: "failed" } : row,
+    ),
+  };
 }

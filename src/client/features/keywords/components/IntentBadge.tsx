@@ -1,4 +1,5 @@
 import { createPortal } from "react-dom";
+import { normalizeIntent } from "@/shared/keyword-intent";
 import type { KeywordIntent } from "@/types/keywords";
 import { FloatingTooltip, useFloatingTooltip } from "./FloatingTooltip";
 
@@ -60,12 +61,13 @@ const DESCRIPTIONS: Record<
 
 export function IntentBadge({ intent }: { intent: KeywordIntent }) {
   const tooltip = useFloatingTooltip<HTMLSpanElement>({ delayMs: 0 });
-  const details = DESCRIPTIONS[intent];
+  const safeIntent = normalizeIntent(intent);
+  const details = DESCRIPTIONS[safeIntent];
 
   return (
     <span
       ref={tooltip.triggerRef}
-      className={`inline-flex h-6 min-w-11 cursor-help items-center justify-center rounded-full border px-2 text-xs font-semibold leading-none ${COLORS[intent]}`}
+      className={`inline-flex h-6 min-w-11 cursor-help items-center justify-center rounded-full border px-2 text-xs font-semibold leading-none ${COLORS[safeIntent]}`}
       tabIndex={0}
       aria-label={`${details.label} search intent`}
       aria-describedby={tooltip.isOpen ? tooltip.tooltipId : undefined}
@@ -77,7 +79,7 @@ export function IntentBadge({ intent }: { intent: KeywordIntent }) {
         if (e.key === "Escape") tooltip.close();
       }}
     >
-      {SHORT_LABELS[intent]}
+      {SHORT_LABELS[safeIntent]}
       {tooltip.isOpen && typeof document !== "undefined"
         ? createPortal(
             <FloatingTooltip id={tooltip.tooltipId} position={tooltip.position}>
