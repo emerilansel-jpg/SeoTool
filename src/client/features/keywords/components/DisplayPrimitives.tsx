@@ -154,6 +154,41 @@ export function KeywordTrendSparkline({
   );
 }
 
+const MONTH_SHORT_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+export function formatTrendRangeLabel(trend: MonthlySearch[]): string {
+  if (trend.length === 0) return "Last 12 available months";
+
+  const sorted = trend.toSorted(
+    (a, b) => a.year * 100 + a.month - (b.year * 100 + b.month),
+  );
+  const last12 = sorted.slice(-12);
+  const start = last12[0];
+  const end = last12[last12.length - 1];
+
+  const toLabel = (month: number, year: number) => {
+    const monthLabel = MONTH_SHORT_LABELS[month - 1] ?? `M${month}`;
+    return `${monthLabel} ${year}`;
+  };
+
+  const startLabel = toLabel(start.month, start.year);
+  const endLabel = toLabel(end.month, end.year);
+  return startLabel === endLabel ? startLabel : `${startLabel} - ${endLabel}`;
+}
+
 export function AreaTrendChart({ trend }: { trend: MonthlySearch[] }) {
   const sorted = sortBy(trend, (item) => item.year * 100 + item.month);
   const last12 = sorted.slice(-12);
@@ -276,7 +311,7 @@ export function AreaTrendChart({ trend }: { trend: MonthlySearch[] }) {
   );
 }
 
-export function SortHeader({
+export function SortHeader<TField extends string = SortField>({
   label,
   helpText,
   field,
@@ -287,10 +322,10 @@ export function SortHeader({
 }: {
   label: string;
   helpText?: string;
-  field: SortField;
-  current: SortField;
+  field: TField;
+  current: TField;
   dir: SortDir;
-  onToggle: (f: SortField) => void;
+  onToggle: (f: TField) => void;
   className?: string;
 }) {
   const isActive = field === current;

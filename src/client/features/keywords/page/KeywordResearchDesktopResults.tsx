@@ -17,10 +17,10 @@ import { exportTableToSheets } from "@/client/lib/exportToSheets";
 import { captureClientEvent } from "@/client/lib/posthog";
 import {
   AreaTrendChart,
+  formatTrendRangeLabel,
   OverviewStats,
   SerpAnalysisCard,
 } from "@/client/features/keywords/components";
-import type { KeywordResearchRow } from "@/types/keywords";
 import type { KeywordResearchControllerState } from "./types";
 import {
   FilterIntentSelect,
@@ -37,41 +37,6 @@ import {
   TableBulkActionButton,
   TableBulkExportMenu,
 } from "@/client/components/table/TableBulkActionBar";
-
-const MONTH_SHORT_LABELS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-function formatTrendRangeLabel(trend: KeywordResearchRow["trend"]): string {
-  if (trend.length === 0) return "Last 12 available months";
-
-  const sorted = trend.toSorted(
-    (a, b) => a.year * 100 + a.month - (b.year * 100 + b.month),
-  );
-  const last12 = sorted.slice(-12);
-  const start = last12[0];
-  const end = last12[last12.length - 1];
-
-  const toLabel = (month: number, year: number) => {
-    const monthLabel = MONTH_SHORT_LABELS[month - 1] ?? `M${month}`;
-    return `${monthLabel} ${year}`;
-  };
-
-  const startLabel = toLabel(start.month, start.year);
-  const endLabel = toLabel(end.month, end.year);
-  return startLabel === endLabel ? startLabel : `${startLabel} - ${endLabel}`;
-}
 
 type Props = {
   controller: KeywordResearchControllerState;

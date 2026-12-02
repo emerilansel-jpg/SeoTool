@@ -1,20 +1,30 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
-import { Link } from "@tanstack/react-router";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { CheckCircle2, KeyRound, Search } from "lucide-react";
+import { KeyRound, Search } from "lucide-react";
 import { toast } from "sonner";
-import { ResearchResults } from "./KeywordResearchProResults";
+import { KeywordResearchLoadingState } from "@/client/features/keywords/page/KeywordResearchLoadingState";
 import { getStandardErrorMessage } from "@/client/lib/error-messages";
-import { researchKeywordsPro } from "@/serverFunctions/keyword-research-pro";
+import { isHostedClientAuthMode } from "@/lib/auth-mode";
 import { getByokSettings } from "@/serverFunctions/byok";
+import { researchKeywordsPro } from "@/serverFunctions/keyword-research-pro";
+import { getMembershipStatus } from "@/serverFunctions/membership";
+import { LOCATION_OPTIONS } from "@/shared/keyword-locations";
 import {
   estimateKeywordResearchProCost,
   type KeywordResearchProBillingMode,
   type KeywordResearchProMode,
+  type KeywordResearchProResult,
 } from "@/shared/keyword-research-pro";
-import { LOCATION_OPTIONS } from "@/shared/keyword-locations";
-import { getMembershipStatus } from "@/serverFunctions/membership";
-import { isHostedClientAuthMode } from "@/lib/auth-mode";
+import {
+  ProByokStatus,
+  ProMembershipGate,
+  RecentProRunsStrip,
+} from "./KeywordResearchProParts";
+import { ResearchResults } from "./KeywordResearchProResults";
+import {
+  buildProRunSignature,
+  useKeywordProHistory,
+} from "./useKeywordProHistory";
 
 type Props = {
   projectId: string;
@@ -70,6 +80,27 @@ export function KeywordResearchProPage({ projectId }: Props) {
   }, [byokQuery.data?.dataforseoConfigured]);
 
   const [locationCode, setLocationCode] = useState<number | undefined>();
+  const {
+    history: runHistory,
+    isLoaded: historyLoaded,
+    addRun,
+    removeRun,
+  } = useKeywordProHistory(projectId);
+  const [activeRunSignature, setActiveRunSignature] = useState<string | null>(
+    null,
+  );
+  const [latestResult, setLatestResult] =
+    useState<KeywordResearchProResult | null>(null);
+  const hasAutoSelectedHistoryRef = useRef(false);
+
+  useEffect(() => {
+    if (!historyLoaded || hasAutoSelectedHistoryRef.current) return;
+    hasAutoSelectedHistoryRef.current = true;
+    if (runHistory[0]) {
+      setActiveRunSignature(runHistory[0].signature);
+    }
+  }, [historyLoaded, runHistory]);
+
   const keywordLimit = mode === "basic" ? 25 : 10;
   const keywords = useMemo(
     () => parseKeywords(keywordText, keywordLimit),
@@ -91,6 +122,11 @@ export function KeywordResearchProPage({ projectId }: Props) {
           locationCode,
         },
       }),
+    onSuccess: (result) => {
+      addRun(result);
+      setLatestResult(result);
+      setActiveRunSignature(buildProRunSignature(result));
+    },
     onError: (error) =>
       toast.error(
         getStandardErrorMessage(
@@ -99,6 +135,33 @@ export function KeywordResearchProPage({ projectId }: Props) {
         ),
       ),
   });
+
+  const activeResult = useMemo(() => {
+    if (!activeRunSignature) return null;
+    const fromHistory = runHistory.find(
+      (item) => item.signature === activeRunSignature,
+    )?.result;
+    if (fromHistory) return fromHistory;
+    if (
+      latestResult &&
+      buildProRunSignature(latestResult) === activeRunSignature
+    ) {
+      return latestResult;
+    }
+    return null;
+  }, [activeRunSignature, latestResult, runHistory]);
+
+  const handleCloseRunTab = (signature: string, timestamp: number) => {
+    if (activeRunSignature === signature) {
+      const index = runHistory.findIndex(
+        (item) => item.signature === signature,
+      );
+      const next = runHistory[index + 1] ?? runHistory[index - 1] ?? null;
+      setActiveRunSignature(next ? next.signature : null);
+      if (!next) setLatestResult(null);
+    }
+    removeRun(timestamp);
+  };
 
   if (hosted && !isE2EBypass && membership.isLoading) {
     return (
@@ -109,28 +172,7 @@ export function KeywordResearchProPage({ projectId }: Props) {
   }
 
   if (hosted && !isE2EBypass && !membership.data?.hasFeatureAccess) {
-    return (
-      <div className="rounded-2xl border border-primary/30 bg-base-100 p-6 shadow-sm">
-        <h2 className="text-xl font-semibold">
-          Pro Analysis is part of All Access
-        </h2>
-        <p className="mt-2 max-w-2xl text-sm text-base-content/70">
-          Upgrade once to unlock this pipeline and every other paid SeoTool.im
-          feature. Your cohort price stays locked while the membership remains
-          uninterrupted.
-        </p>
-        <Link
-          to="/subscribe"
-          search={{
-            upgrade: true,
-            redirect: `/p/${projectId}/keywords?view=pro`,
-          }}
-          className="btn btn-primary mt-5"
-        >
-          View All Access
-        </Link>
-      </div>
-    );
+    return <ProMembershipGate projectId={projectId} />;
   }
 
   function submit(event: FormEvent) {
@@ -250,35 +292,10 @@ export function KeywordResearchProPage({ projectId }: Props) {
               </button>
             </div>
             {billingMode === "byok" ? (
-              <div className="max-w-xl space-y-2">
-                {byokQuery.data?.dataforseoConfigured ? (
-                  <div className="flex items-center gap-2 text-xs text-success bg-success/10 border border-success/20 rounded-lg p-2.5">
-                    <CheckCircle2 className="size-4 shrink-0" />
-                    <span>
-                      Using saved Search API key (
-                      <code className="font-mono">
-                        {byokQuery.data.dataforseoPrefix}
-                      </code>
-                      ) from Settings.
-                    </span>
-                    <Link
-                      to="/settings"
-                      className="ml-auto underline text-base-content/60 hover:text-base-content"
-                    >
-                      Manage in Settings
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 text-xs text-warning bg-warning/10 border border-warning/20 rounded-lg p-2.5">
-                    <span>
-                      Search API key is not configured. Add your key in Settings to use BYOK mode.
-                    </span>
-                    <Link to="/settings" className="btn btn-xs btn-warning">
-                      Go to Settings
-                    </Link>
-                  </div>
-                )}
-              </div>
+              <ProByokStatus
+                configured={Boolean(byokQuery.data?.dataforseoConfigured)}
+                prefix={byokQuery.data?.dataforseoPrefix}
+              />
             ) : null}
             <p className="text-xs text-base-content/60">
               Estimated total: <strong>{money(estimate.totalOutlay)}</strong>
@@ -294,8 +311,7 @@ export function KeywordResearchProPage({ projectId }: Props) {
             disabled={
               mutation.isPending ||
               keywords.length === 0 ||
-              (billingMode === "byok" &&
-                !byokQuery.data?.dataforseoConfigured)
+              (billingMode === "byok" && !byokQuery.data?.dataforseoConfigured)
             }
           >
             {mutation.isPending ? (
@@ -308,7 +324,18 @@ export function KeywordResearchProPage({ projectId }: Props) {
         </div>
       </form>
 
-      {mutation.data ? <ResearchResults result={mutation.data} /> : null}
+      <RecentProRunsStrip
+        runs={runHistory}
+        activeSignature={activeRunSignature}
+        onSelect={setActiveRunSignature}
+        onClose={handleCloseRunTab}
+      />
+
+      {mutation.isPending ? (
+        <KeywordResearchLoadingState />
+      ) : activeResult ? (
+        <ResearchResults projectId={projectId} result={activeResult} />
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,7 @@
+import { normalizeIntent } from "@/shared/keyword-intent";
 import type { KeywordIntent, MonthlySearch } from "@/types/keywords";
+
+export { normalizeIntent };
 
 export type EnrichedKeyword = {
   keyword: string;
@@ -12,14 +15,4 @@ export type EnrichedKeyword = {
 
 export function normalizeKeyword(input: string): string {
   return input.trim().toLowerCase();
-}
-
-export function normalizeIntent(raw: string | null | undefined): KeywordIntent {
-  if (!raw) return "unknown";
-  const value = raw.toLowerCase();
-  if (value.includes("inform")) return "informational";
-  if (value.includes("commerc")) return "commercial";
-  if (value.includes("transact")) return "transactional";
-  if (value.includes("navig")) return "navigational";
-  return "unknown";
 }

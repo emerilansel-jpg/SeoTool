@@ -1,6 +1,7 @@
 import type { BillingCustomerContext } from "@/server/billing/subscription";
 import { createDataforseoClient } from "@/server/lib/dataforseo/client";
 import type { SerpLiveItem } from "@/server/lib/dataforseo/serp";
+import { normalizeIntent } from "@/shared/keyword-intent";
 import {
   calculateContentScore,
   calculateKgr,
@@ -13,6 +14,7 @@ import {
   type KeywordResearchProCompetitor,
   type KeywordResearchProResult,
 } from "@/shared/keyword-research-pro";
+import type { MonthlySearch } from "@/types/keywords";
 import type { ResolvedKeywordResearchProInput } from "@/types/schemas/keyword-research-pro";
 
 const WEAK_CONTENT_DOMAINS = new Set([
@@ -322,12 +324,21 @@ export const KeywordResearchProService = {
             })
           : null;
       const totalScore = calculateTotalScore(contentScore, linkScore);
+      const trend: MonthlySearch[] = (
+        overview?.keyword_info?.monthly_searches ?? []
+      ).map((entry) => ({
+        year: entry.year ?? 0,
+        month: entry.month ?? 0,
+        searchVolume: entry.search_volume ?? 0,
+      }));
       return {
         keyword,
         searchVolume,
+        trend,
         cpc: overview?.keyword_info?.cpc ?? null,
+        competition: overview?.keyword_info?.competition ?? null,
         keywordDifficulty,
-        intent: overview?.search_intent_info?.main_intent ?? null,
+        intent: normalizeIntent(overview?.search_intent_info?.main_intent),
         allintitleCount,
         kgr,
         titleMatches,
@@ -351,6 +362,8 @@ export const KeywordResearchProService = {
     return {
       mode: input.mode,
       billingMode: input.billingMode,
+      locationCode: input.locationCode,
+      languageCode: input.languageCode,
       rows: rows.toSorted((left, right) => right.totalScore - left.totalScore),
       estimatedRawCostUsd: costs.raw,
       estimatedSeoToolChargeUsd: costs.seoToolCharge,

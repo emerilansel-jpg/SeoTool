@@ -1,3 +1,5 @@
+import type { KeywordIntent, MonthlySearch } from "@/types/keywords";
+
 export type KeywordResearchProMode = "basic" | "full";
 export type KeywordResearchProBillingMode = "standard" | "byok";
 
@@ -21,9 +23,11 @@ export type KeywordResearchProCompetitor = {
 export type KeywordResearchProRow = {
   keyword: string;
   searchVolume: number | null;
+  trend: MonthlySearch[];
   cpc: number | null;
+  competition: number | null;
   keywordDifficulty: number | null;
-  intent: string | null;
+  intent: KeywordIntent;
   allintitleCount: number | null;
   kgr: number | null;
   titleMatches: number;
@@ -42,6 +46,8 @@ export type KeywordResearchProRow = {
 export type KeywordResearchProResult = {
   mode: KeywordResearchProMode;
   billingMode: KeywordResearchProBillingMode;
+  locationCode?: number;
+  languageCode?: string;
   rows: KeywordResearchProRow[];
   estimatedRawCostUsd: number;
   estimatedSeoToolChargeUsd: number;

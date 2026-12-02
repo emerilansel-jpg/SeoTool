@@ -1,0 +1,265 @@
+import type { SortDir } from "@/client/features/keywords/components";
+import { matchesCommonKeywordFilters } from "@/client/features/keywords/hooks/useKeywordFiltering";
+import {
+  EMPTY_FILTERS,
+  type KeywordFilterValues,
+} from "@/client/features/keywords/keywordResearchTypes";
+import { buildCsv, type CsvValue, downloadCsv } from "@/client/lib/csv";
+import type { KeywordResearchProRow } from "@/shared/keyword-research-pro";
+import type { SaveKeywordsInput } from "@/types/schemas/keywords";
+
+export type ProSortField =
+  | "keyword"
+  | "searchVolume"
+  | "cpc"
+  | "competition"
+  | "keywordDifficulty"
+  | "kgr"
+  | "allintitleCount"
+  | "weakSerpCount"
+  | "contentScore"
+  | "linkScore"
+  | "totalScore";
+
+export type ProOpportunity = KeywordResearchProRow["opportunity"];
+
+export const PRO_OPPORTUNITY_ORDER: readonly ProOpportunity[] = [
+  "Very easy",
+  "Easy",
+  "Possible",
+  "Competitive",
+];
+
+const PRO_OPPORTUNITY_SET = new Set<string>(PRO_OPPORTUNITY_ORDER);
+
+export type ProFilterValues = KeywordFilterValues & {
+  maxKgr: string;
+  minScore: string;
+  opportunities: string;
+};
+
+export const EMPTY_PRO_FILTERS: ProFilterValues = {
+  ...EMPTY_FILTERS,
+  maxKgr: "",
+  minScore: "",
+  opportunities: "",
+};
+
+export function parseOpportunityFilter(value: string): ProOpportunity[] {
+  if (!value) return [];
+  const selected = new Set(
+    value
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part): part is ProOpportunity => PRO_OPPORTUNITY_SET.has(part)),
+  );
+  return PRO_OPPORTUNITY_ORDER.filter((item) => selected.has(item));
+}
+
+export function toggleOpportunityFilter(
+  value: string,
+  opportunity: ProOpportunity,
+): string {
+  const selected = new Set(parseOpportunityFilter(value));
+  if (selected.has(opportunity)) {
+    selected.delete(opportunity);
+  } else {
+    selected.add(opportunity);
+  }
+  return PRO_OPPORTUNITY_ORDER.filter((item) => selected.has(item)).join(",");
+}
+
+export function countActiveProFilters(filters: ProFilterValues): number {
+  return Object.values(filters).filter((value) => value.trim() !== "").length;
+}
+
+function parseFiniteFilterNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function compareNullableNumbers(
+  left: number | null,
+  right: number | null,
+  dir: SortDir,
+): number {
+  if (left == null && right == null) return 0;
+  if (left == null) return 1;
+  if (right == null) return -1;
+  return dir === "asc" ? left - right : right - left;
+}
+
+export function applyProKeywordFiltersAndSort(params: {
+  rows: readonly KeywordResearchProRow[];
+  filters: ProFilterValues;
+  sortField: ProSortField;
+  sortDir: SortDir;
+}): KeywordResearchProRow[] {
+  const selectedOpportunities = parseOpportunityFilter(
+    params.filters.opportunities,
+  );
+  const maxKgr = parseFiniteFilterNumber(params.filters.maxKgr);
+  const minScore = parseFiniteFilterNumber(params.filters.minScore);
+
+  const filtered = params.rows.filter((row) => {
+    if (!matchesCommonKeywordFilters(row, params.filters)) {
+      return false;
+    }
+    if (maxKgr != null && (row.kgr == null || row.kgr > maxKgr)) {
+      return false;
+    }
+    if (minScore != null && row.totalScore < minScore) {
+      return false;
+    }
+    if (
+      selectedOpportunities.length > 0 &&
+      !selectedOpportunities.includes(row.opportunity)
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  const { sortField, sortDir } = params;
+  return filtered.toSorted((left, right) => {
+    if (sortField === "keyword") {
+      return sortDir === "asc"
+        ? left.keyword.localeCompare(right.keyword)
+        : right.keyword.localeCompare(left.keyword);
+    }
+    return compareNullableNumbers(left[sortField], right[sortField], sortDir);
+  });
+}
+
+export const KEYWORD_PRO_EXPORT_HEADERS = [
+  "Keyword",
+  "Volume",
+  "CPC",
+  "Competition",
+  "KD",
+  "Intent",
+  "Allintitle",
+  "KGR",
+  "Title Matches",
+  "Weak SERP",
+  "Content Score",
+  "Link Score",
+  "Total Score",
+  "Opportunity",
+  "Median PR",
+  "Median DR",
+  "Median Ref. Domains",
+  "Median Spam",
+];
+
+export function keywordProExportRow(row: KeywordResearchProRow): CsvValue[] {
+  return [
+    row.keyword,
+    row.searchVolume ?? "",
+    row.cpc ?? "",
+    row.competition ?? "",
+    row.keywordDifficulty ?? "",
+    row.intent,
+    row.allintitleCount ?? "",
+    row.kgr == null ? "" : Number(row.kgr.toFixed(3)),
+    row.titleMatches,
+    row.weakSerpCount,
+    row.contentScore,
+    row.linkScore ?? "",
+    row.totalScore,
+    row.opportunity,
+    row.medianPageRank ?? "",
+    row.medianDomainRank ?? "",
+    row.medianReferringDomains ?? "",
+    row.medianSpamScore ?? "",
+  ];
+}
+
+export function downloadKeywordProCsv(rows: CsvValue[][]) {
+  const formattedRows = rows.map((row) =>
+    row.map((cell, index) =>
+      (index === 2 || index === 3) && typeof cell === "number"
+        ? cell.toFixed(2)
+        : cell,
+    ),
+  );
+  downloadCsv(
+    "keyword-research-pro.csv",
+    buildCsv(KEYWORD_PRO_EXPORT_HEADERS, formattedRows),
+  );
+}
+
+export function buildProSaveKeywordsInput(params: {
+  projectId: string;
+  rows: readonly KeywordResearchProRow[];
+  locationCode?: number;
+  languageCode?: string;
+}): SaveKeywordsInput {
+  return {
+    projectId: params.projectId,
+    keywords: params.rows.map((row) => row.keyword),
+    locationCode: params.locationCode,
+    languageCode: params.languageCode,
+    metrics: params.rows.map((row) => ({
+      keyword: row.keyword,
+      searchVolume:
+        row.searchVolume == null
+          ? null
+          : Math.max(0, Math.round(row.searchVolume)),
+      cpc: row.cpc == null ? null : Math.max(0, row.cpc),
+      competition:
+        row.competition == null
+          ? null
+          : Math.min(1, Math.max(0, row.competition)),
+      keywordDifficulty:
+        row.keywordDifficulty == null
+          ? null
+          : Math.min(100, Math.max(0, Math.round(row.keywordDifficulty))),
+      intent: row.intent,
+      monthlySearches: row.trend.filter(
+        (entry) =>
+          entry.year > 0 &&
+          entry.month >= 1 &&
+          entry.month <= 12 &&
+          entry.searchVolume >= 0,
+      ),
+    })),
+  };
+}
+
+export function formatKgr(kgr: number | null): string {
+  if (kgr == null) return "—";
+  return new Intl.NumberFormat(undefined, {
+    minimumFractionDigits: 3,
+    maximumFractionDigits: 3,
+  }).format(kgr);
+}
+
+export function kgrToneClass(kgr: number | null): string {
+  if (kgr == null) return "text-base-content/50";
+  if (kgr <= 0.25) return "text-success font-semibold";
+  if (kgr <= 1) return "text-warning font-semibold";
+  return "text-base-content/75";
+}
+
+export function opportunityScoreToneClass(score: number): string {
+  if (score >= 75) return "text-success";
+  if (score >= 60) return "text-primary";
+  if (score >= 45) return "text-warning";
+  return "text-error";
+}
+
+export function opportunityBadgeClass(opportunity: ProOpportunity): string {
+  switch (opportunity) {
+    case "Very easy":
+      return "border-success/30 bg-success/15 text-success";
+    case "Easy":
+      return "border-primary/30 bg-primary/15 text-primary";
+    case "Possible":
+      return "border-warning/35 bg-warning/20 text-warning";
+    case "Competitive":
+      return "border-error/30 bg-error/15 text-error";
+  }
+}

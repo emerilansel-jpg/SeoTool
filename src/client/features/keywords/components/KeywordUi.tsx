@@ -6,6 +6,7 @@ export { SerpAnalysisCard } from "./SerpAnalysisCard";
 export type { SortDir, SortField } from "./DisplayPrimitives";
 export {
   AreaTrendChart,
+  formatTrendRangeLabel,
   HeaderHelpLabel,
   KeywordTrendSparkline,
   SortHeader,
