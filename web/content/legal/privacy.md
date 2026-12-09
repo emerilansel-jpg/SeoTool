@@ -3,7 +3,7 @@ title: Privacy Policy
 description: How SeoTool.im collects, uses, and stores personal data.
 ---
 
-_Last updated: September 10, 2026_
+_Last updated: December 9, 2026_
 
 ## SeoTool.im Privacy Policy
 
@@ -28,7 +28,16 @@ The public Site uses privacy-friendly, cookieless analytics. In the hosted versi
 ### 2. Information you provide by registering
 To use the hosted version of the Service, you create an account by registering with your name, email address, and password, or through third-party authentication (such as Google OAuth). By registering, subscribing, or providing your information, you authorize us to collect, store, and use your information in accordance with this Privacy Policy.
 
-### 3. Children's Privacy
+### 3. Google Account Sign-In & Google API Integrations (Search Console and Google Analytics 4)
+If you choose to sign in with Google or connect Google Search Console or Google Analytics 4 to a SeoTool.im project, we access only the Google user data explicitly authorized by you during the OAuth consent flow:
+
+- **Google Sign-In (`openid`, `userinfo.email`, `userinfo.profile`)**: Your Google account identifier, name, and primary email address to create or authenticate your SeoTool.im session and identify your connected Google accounts.
+- **Google Search Console (`https://www.googleapis.com/auth/webmasters.readonly`, optional)**: Read-only access to your verified Search Console sites, search analytics metrics (search queries, pages, clicks, impressions, click-through rate, and average position), and URL indexing/inspection status for the property you connect to your project.
+- **Google Analytics 4 (`https://www.googleapis.com/auth/analytics.readonly`, optional)**: Read-only access to your GA4 property list and website traffic, sessions, users, and engagement metrics for the property you connect to your project.
+
+We request read-only access only: SeoTool.im never modifies or deletes your Search Console properties or Google Analytics configurations.
+
+### 4. Children's Privacy
 The Site and Service are not directed to anyone under the age of 18. The Site does not knowingly collect or solicit information from anyone under the age of 13. If you believe we have inadvertently collected such information, please contact us at support@seotool.im.
 
 ## II. How We Use and Share Information
@@ -40,16 +49,23 @@ We use Personal Information to create and secure accounts, authenticate users, p
 
 We may share Personal Information if required to do so by applicable law, regulation, legal process, or enforceable governmental request, or to protect the rights, property, or safety of our users or the public.
 
+### Google User Data & Limited Use Policy
+Google Search Console and Google Analytics 4 data accessed through Google APIs is used solely to display project SEO dashboards, rankings, and traffic reports inside your authorized SeoTool.im workspace, and to respond to user-initiated read-only queries over connected MCP clients. We do **not** sell Google user data, use Google user data for advertising, allow unauthorized third parties to access it, or use Google user data to train third-party or foundation AI/machine learning models.
+
+SeoTool.im's use and transfer to any other app of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-data-user-data-policy), including the Limited Use requirements.
+
 ### Non-Personal Information
 We use Non-Personal Information to help us analyze trends, administer the Site, and improve the user experience.
 
-## III. How We Protect Information
+## III. How We Protect Information & Data Retention
 
-We implement security measures designed to protect your information from unauthorized access, including encryption in transit (HTTPS / TLS), encrypted token storage, and secure server software. Your account is protected by your password, and we urge you to keep your password secure and to log out after each session.
+We implement security measures designed to protect your information from unauthorized access, including encryption in transit (HTTPS / TLS), encrypted OAuth token storage at rest, and secure server software. Your account is protected by your password, and we urge you to keep your password secure and to log out after each session.
+
+We retain your account and connected Google OAuth tokens only while your account or integration remains active. You may disconnect Google Search Console or Google Analytics 4 at any time from your Project Settings page, revoke SeoTool.im's access from your [Google Account Permissions](https://myaccount.google.com/permissions), or delete your account in Account Settings. Upon disconnection or deletion request, associated OAuth tokens and stored project data are removed.
 
 ## IV. Your Rights Regarding Personal Information
 
-You have the right at any time to opt out of marketing communications by following the unsubscribe link in promotional emails or by contacting support@seotool.im. You may also update your account information or request account deletion from your account settings.
+You have the right at any time to opt out of marketing communications by following the unsubscribe link in promotional emails or by contacting support@seotool.im. You may also update your account information, export your data, disconnect third-party Google integrations, or request account deletion from your account settings.
 
 ## V. Links to Other Websites
 
@@ -61,4 +77,4 @@ We reserve the right to update this Privacy Policy at any time. We will post cha
 
 ## VII. Contact Us
 
-If you have questions regarding this Privacy Policy or our practices, please contact us by email at support@seotool.im.
+If you have questions regarding this Privacy Policy, our Google API data practices, or data deletion requests, please contact us by email at support@seotool.im or emerilansel@gmail.com.

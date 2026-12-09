@@ -18,10 +18,11 @@ export function CmsPageView({
       {updatedAt ? (
         <p className="mt-2 text-xs text-base-content/50">
           Last updated{" "}
-          {new Date(updatedAt).toLocaleDateString(undefined, {
+          {new Date(updatedAt).toLocaleDateString("en-US", {
             year: "numeric",
             month: "long",
             day: "numeric",
+            timeZone: "UTC",
           })}
         </p>
       ) : null}

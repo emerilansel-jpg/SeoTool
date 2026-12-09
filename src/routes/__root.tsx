@@ -5,6 +5,7 @@ import {
   Outlet,
   Scripts,
   createRootRoute,
+  useRouterState,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { TanStackDevtools } from "@tanstack/react-devtools";
@@ -188,9 +189,75 @@ function PostHogBootstrap() {
   return null;
 }
 
+const SSR_PUBLIC_LEGAL_PATHS = new Set([
+  "/privacy",
+  "/terms-and-conditions",
+  "/refund-policy",
+]);
+
 function RootDocument({ children }: { children: React.ReactNode }) {
   const showDevtools =
     import.meta.env.DEV && import.meta.env.VITE_SHOW_DEVTOOLS !== "false";
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const normalizedPathname =
+    pathname.length > 1 && pathname.endsWith("/")
+      ? pathname.slice(0, -1)
+      : pathname;
+  const renderContentOnServer = SSR_PUBLIC_LEGAL_PATHS.has(normalizedPathname);
+
+  const clientEffects = (
+    <ClientOnly>
+      <PostHogBootstrap />
+      <ExportToSheetsModal />
+      <Toaster position="bottom-right" mobileOffset={{ bottom: 100 }} />
+      {showDevtools ? (
+        <TanStackDevtools
+          config={{ position: "bottom-right" }}
+          eventBusConfig={{ connectToServerBus: true }}
+          plugins={[
+            {
+              name: "TanStack Router",
+              render: <TanStackRouterDevtoolsPanel />,
+              defaultOpen: true,
+            },
+          ]}
+        />
+      ) : null}
+    </ClientOnly>
+  );
+
+  const appTree = (
+    <QueryClientProvider client={queryClient}>
+      {renderContentOnServer ? (
+        <>
+          {children}
+          {clientEffects}
+        </>
+      ) : (
+        <>
+          <PostHogBootstrap />
+          {children}
+          <ExportToSheetsModal />
+          <Toaster position="bottom-right" mobileOffset={{ bottom: 100 }} />
+          {showDevtools ? (
+            <TanStackDevtools
+              config={{ position: "bottom-right" }}
+              eventBusConfig={{ connectToServerBus: true }}
+              plugins={[
+                {
+                  name: "TanStack Router",
+                  render: <TanStackRouterDevtoolsPanel />,
+                  defaultOpen: true,
+                },
+              ]}
+            />
+          ) : null}
+        </>
+      )}
+    </QueryClientProvider>
+  );
 
   return (
     <html lang="en-US" suppressHydrationWarning translate="no">
@@ -201,29 +268,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <ClientOnly>
-          <QueryClientProvider client={queryClient}>
-            <>
-              <PostHogBootstrap />
-              {children}
-              <ExportToSheetsModal />
-              <Toaster position="bottom-right" mobileOffset={{ bottom: 100 }} />
-              {showDevtools ? (
-                <TanStackDevtools
-                  config={{ position: "bottom-right" }}
-                  eventBusConfig={{ connectToServerBus: true }}
-                  plugins={[
-                    {
-                      name: "TanStack Router",
-                      render: <TanStackRouterDevtoolsPanel />,
-                      defaultOpen: true,
-                    },
-                  ]}
-                />
-              ) : null}
-            </>
-          </QueryClientProvider>
-        </ClientOnly>
+        {renderContentOnServer ? appTree : <ClientOnly>{appTree}</ClientOnly>}
         <Scripts />
       </body>
     </html>
