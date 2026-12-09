@@ -159,6 +159,26 @@ function GscConnect({ projectId }: { projectId: string }) {
 
   if (connectionQuery.isLoading) return <Checking />;
 
+  if (connectionQuery.isError) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-error">
+          {getStandardErrorMessage(
+            connectionQuery.error,
+            "Couldn't check Search Console connection.",
+          )}
+        </p>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => void connectionQuery.refetch()}
+        >
+          Try again
+        </button>
+      </div>
+    );
+  }
+
   if (needsSetup) {
     return <SelfHostedSetupWarning />;
   }

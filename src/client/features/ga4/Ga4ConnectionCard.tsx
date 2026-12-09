@@ -137,7 +137,7 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
   return (
     <IntegrationCard
       status={
-        connectionQuery.isLoading
+        connectionQuery.isLoading || connectionQuery.isError
           ? undefined
           : selfHostedNeedsSetup
             ? "setup_required"
@@ -150,6 +150,22 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
         <div className="flex items-center gap-2 text-sm text-base-content/50">
           <span className="loading loading-spinner loading-sm" />
           Checking…
+        </div>
+      ) : connectionQuery.isError ? (
+        <div className="space-y-3">
+          <p className="text-sm text-error">
+            {getStandardErrorMessage(
+              connectionQuery.error,
+              "Couldn't check Google Analytics connection.",
+            )}
+          </p>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => void connectionQuery.refetch()}
+          >
+            Try again
+          </button>
         </div>
       ) : selfHostedNeedsSetup ? (
         <Ga4SelfHostedSetupWarning />

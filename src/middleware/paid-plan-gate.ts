@@ -19,7 +19,8 @@ const ensuredUserContextSchema: z.ZodType<EnsuredUserContext> = z.object({
 
 // Files whose functions never hit the paywall: the subscription funnel
 // itself, account management, onboarding, notifications, attribution
-// capture, and app-shell reads.
+// capture, first-party Google integration setup (GSC/GA4 linking & property
+// binding), and app-shell reads.
 const ALWAYS_ALLOWED_FILES = new Set([
   "src/serverFunctions/account.ts",
   "src/serverFunctions/admin-billing.ts",
@@ -31,6 +32,8 @@ const ALWAYS_ALLOWED_FILES = new Set([
   "src/serverFunctions/billing.ts",
   "src/serverFunctions/cms-public.ts",
   "src/serverFunctions/config.ts",
+  "src/serverFunctions/ga4.ts",
+  "src/serverFunctions/gsc.ts",
   "src/serverFunctions/notifications.ts",
   "src/serverFunctions/onboarding.ts",
   "src/serverFunctions/onboardingChat.ts",
@@ -43,10 +46,9 @@ const ALWAYS_ALLOWED_FILES = new Set([
 ]);
 
 // Read-only functions inside otherwise-gated files that the app shell needs
-// before a subscription exists (rendering /projects and the project layout),
-// plus integration lifecycle actions (disconnecting a data source is account
-// management, not a metered tool). Project CRUD stays reachable too: the FREE
-// tier promises "browse your workspace and set up projects" on /subscribe.
+// before a subscription exists (rendering /projects and the project layout).
+// Project CRUD stays reachable too: the FREE tier promises
+// "browse your workspace and set up projects" on /subscribe.
 const ALWAYS_ALLOWED_FUNCTIONS = new Set([
   "getProjects",
   "getProjectAccess",
@@ -55,8 +57,6 @@ const ALWAYS_ALLOWED_FUNCTIONS = new Set([
   "updateProject",
   "archiveProject",
   "restoreProject",
-  "disconnectGa4",
-  "disconnectGsc",
 ]);
 
 async function isE2EBypassEnabled(): Promise<boolean> {
