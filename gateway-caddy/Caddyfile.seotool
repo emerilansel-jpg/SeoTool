@@ -16,6 +16,7 @@
         path /demo.mp4 /demo-poster.webp
         path /favicon* /apple-touch-icon* /android-chrome*
         path /site.webmanifest /robots.txt /sitemap.xml /social-card.png /product-hunt.svg
+        path /google4178cdf8dcf71c63.html
         path /logo* /transparent-logo*
     }
     handle @marketingAssets {

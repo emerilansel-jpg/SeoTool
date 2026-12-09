@@ -73,6 +73,10 @@ export const Route = createRootRoute({
           "The unified SEO workspace. Live SERP intelligence, technical audits, backlink tracking, and autonomous AI agents.",
       },
       { name: "theme-color", content: "#7624f4" },
+      {
+        name: "google-site-verification",
+        content: "uTnALZZtYvYM999JkYwuGSRft45KfK0bha00iZZ3SvY",
+      },
       // Disable browser auto-translate (Google Translate) app-wide. It rewrites
       // text nodes into <font> wrappers, which React then can't remove/insert,
       // crashing render with NotFoundError ("removeChild"/"insertBefore"). The
