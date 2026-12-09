@@ -12,6 +12,8 @@ type AccountOption = {
   accountId: string;
   email: string | null;
   requiresReconnect: boolean;
+  hasEditScope?: boolean;
+  gaAccounts?: Array<{ accountId: string; displayName: string }>;
   properties: PropertyOption[];
 };
 
@@ -43,6 +45,7 @@ export function PropertyPicker({
   saving,
   onRetry,
   onReconnect,
+  onStartCreate,
   secondaryAction,
 }: {
   loading: boolean;
@@ -54,6 +57,7 @@ export function PropertyPicker({
   saving: boolean;
   onRetry: () => void;
   onReconnect: () => void;
+  onStartCreate?: () => void;
   secondaryAction?: SecondaryAction;
 }) {
   if (loading) {
@@ -131,14 +135,24 @@ export function PropertyPicker({
             : "No Google Analytics 4 properties were found for this Google account."}
         </p>
         <p className="text-xs text-base-content/55">
-          Make sure the Google account has access to a GA4 property, then
-          reconnect it.
+          {onStartCreate && healthyAccounts.length > 0
+            ? "Create a new Google Analytics 4 property directly from SeoTool.im, or reconnect another Google account."
+            : "Make sure the Google account has access to a GA4 property, then reconnect it."}
         </p>
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {onStartCreate && healthyAccounts.length > 0 ? (
+            <button
+              type="button"
+              onClick={onStartCreate}
+              className="btn btn-primary btn-sm"
+            >
+              Create GA4 property
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={onReconnect}
-            className="inline-flex items-center gap-2.5 rounded-lg border border-base-300 bg-base-100 px-4 py-2.5 text-sm font-semibold shadow-sm transition hover:bg-base-200"
+            className="inline-flex items-center gap-2.5 rounded-lg border border-base-300 bg-base-100 px-3.5 py-2 text-sm font-semibold shadow-sm transition hover:bg-base-200"
           >
             <GoogleGlyph className="size-[18px]" />
             Reconnect with Google
@@ -219,6 +233,15 @@ export function PropertyPicker({
         >
           {saving ? "Saving…" : "Save property"}
         </button>
+        {onStartCreate && healthyAccounts.length > 0 ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={onStartCreate}
+          >
+            Create new property
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn btn-ghost btn-sm"

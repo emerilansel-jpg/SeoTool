@@ -10,5 +10,18 @@ export const GA4_OAUTH_SCOPES = [
   "https://www.googleapis.com/auth/analytics.readonly",
 ] as const;
 
+export const GA4_EDIT_SCOPE = "https://www.googleapis.com/auth/analytics.edit";
+
+export const GA4_PROVISION_CALLBACK_PATH = "/api/ga4/provision/callback";
+
+/** Parses Better Auth's space- or comma-delimited stored OAuth scope string. */
+export function hasGa4EditScope(scope: string | null | undefined): boolean {
+  if (!scope) return false;
+  return scope
+    .split(/[\s,]+/)
+    .map((entry) => entry.trim())
+    .includes(GA4_EDIT_SCOPE);
+}
+
 export const GA4_SELF_HOSTED_SETUP_DOCS_URL =
   "https://github.com/emerilansel-jpg/SeoTool/blob/main/docs/SELF_HOSTING_CLOUDFLARE.md#2-configure-authentication-and-secrets";

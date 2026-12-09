@@ -100,6 +100,7 @@ import { Route as ProjectPProjectIdSettingsRouteImport } from './routes/_project
 import { Route as ProjectPProjectIdSitemapValidatorRouteImport } from './routes/_project/p/$projectId/sitemap-validator'
 import { Route as ApiCmsImagesIdRouteImport } from './routes/api/cms/images/$id'
 import { Route as ApiGa4OauthCallbackRouteImport } from './routes/api/ga4/oauth/callback'
+import { Route as ApiGa4ProvisionCallbackRouteImport } from './routes/api/ga4/provision/callback'
 import { Route as ApiGscOauthCallbackRouteImport } from './routes/api/gsc/oauth/callback'
 import { Route as ProjectPProjectIdAlertsIndexRouteImport } from './routes/_project/p/$projectId/alerts/index'
 import { Route as ProjectPProjectIdAuditIndexRouteImport } from './routes/_project/p/$projectId/audit/index'
@@ -597,6 +598,11 @@ const ApiGa4OauthCallbackRoute = ApiGa4OauthCallbackRouteImport.update({
   path: '/api/ga4/oauth/callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGa4ProvisionCallbackRoute = ApiGa4ProvisionCallbackRouteImport.update({
+  id: '/api/ga4/provision/callback',
+  path: '/api/ga4/provision/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiGscOauthCallbackRoute = ApiGscOauthCallbackRouteImport.update({
   id: '/api/gsc/oauth/callback',
   path: '/api/gsc/oauth/callback',
@@ -737,6 +743,7 @@ export interface FileRoutesByFullPath {
   '/p/$projectId/sitemap-validator': typeof ProjectPProjectIdSitemapValidatorRoute
   '/api/cms/images/$id': typeof ApiCmsImagesIdRoute
   '/api/ga4/oauth/callback': typeof ApiGa4OauthCallbackRoute
+  '/api/ga4/provision/callback': typeof ApiGa4ProvisionCallbackRoute
   '/api/gsc/oauth/callback': typeof ApiGscOauthCallbackRoute
   '/admin/api-keys/': typeof AppAdminApiKeysIndexRoute
   '/admin/billing/': typeof AppAdminBillingIndexRoute
@@ -831,6 +838,7 @@ export interface FileRoutesByTo {
   '/p/$projectId/sitemap-validator': typeof ProjectPProjectIdSitemapValidatorRoute
   '/api/cms/images/$id': typeof ApiCmsImagesIdRoute
   '/api/ga4/oauth/callback': typeof ApiGa4OauthCallbackRoute
+  '/api/ga4/provision/callback': typeof ApiGa4ProvisionCallbackRoute
   '/api/gsc/oauth/callback': typeof ApiGscOauthCallbackRoute
   '/admin/api-keys': typeof AppAdminApiKeysIndexRoute
   '/admin/billing': typeof AppAdminBillingIndexRoute
@@ -935,6 +943,7 @@ export interface FileRoutesById {
   '/_project/p/$projectId/sitemap-validator': typeof ProjectPProjectIdSitemapValidatorRoute
   '/api/cms/images/$id': typeof ApiCmsImagesIdRoute
   '/api/ga4/oauth/callback': typeof ApiGa4OauthCallbackRoute
+  '/api/ga4/provision/callback': typeof ApiGa4ProvisionCallbackRoute
   '/api/gsc/oauth/callback': typeof ApiGscOauthCallbackRoute
   '/_app/admin/api-keys/': typeof AppAdminApiKeysIndexRoute
   '/_app/admin/billing/': typeof AppAdminBillingIndexRoute
@@ -1036,6 +1045,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/sitemap-validator'
     | '/api/cms/images/$id'
     | '/api/ga4/oauth/callback'
+    | '/api/ga4/provision/callback'
     | '/api/gsc/oauth/callback'
     | '/admin/api-keys/'
     | '/admin/billing/'
@@ -1130,6 +1140,7 @@ export interface FileRouteTypes {
     | '/p/$projectId/sitemap-validator'
     | '/api/cms/images/$id'
     | '/api/ga4/oauth/callback'
+    | '/api/ga4/provision/callback'
     | '/api/gsc/oauth/callback'
     | '/admin/api-keys'
     | '/admin/billing'
@@ -1233,6 +1244,7 @@ export interface FileRouteTypes {
     | '/_project/p/$projectId/sitemap-validator'
     | '/api/cms/images/$id'
     | '/api/ga4/oauth/callback'
+    | '/api/ga4/provision/callback'
     | '/api/gsc/oauth/callback'
     | '/_app/admin/api-keys/'
     | '/_app/admin/billing/'
@@ -1280,6 +1292,7 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiCmsImagesIdRoute: typeof ApiCmsImagesIdRoute
   ApiGa4OauthCallbackRoute: typeof ApiGa4OauthCallbackRoute
+  ApiGa4ProvisionCallbackRoute: typeof ApiGa4ProvisionCallbackRoute
   ApiGscOauthCallbackRoute: typeof ApiGscOauthCallbackRoute
 }
 
@@ -1922,6 +1935,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGa4OauthCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ga4/provision/callback': {
+      id: '/api/ga4/provision/callback'
+      path: '/api/ga4/provision/callback'
+      fullPath: '/api/ga4/provision/callback'
+      preLoaderRoute: typeof ApiGa4ProvisionCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gsc/oauth/callback': {
       id: '/api/gsc/oauth/callback'
       path: '/api/gsc/oauth/callback'
@@ -2279,8 +2299,19 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiCmsImagesIdRoute: ApiCmsImagesIdRoute,
   ApiGa4OauthCallbackRoute: ApiGa4OauthCallbackRoute,
+  ApiGa4ProvisionCallbackRoute: ApiGa4ProvisionCallbackRoute,
   ApiGscOauthCallbackRoute: ApiGscOauthCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

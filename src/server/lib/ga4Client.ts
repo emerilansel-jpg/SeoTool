@@ -39,6 +39,24 @@ export type Ga4Property = {
   accountId: string;
 };
 
+export type Ga4AccountSummary = {
+  /** Resource name, e.g. "accounts/123456789". */
+  accountId: string;
+  displayName: string;
+};
+
+export type Ga4CreatedProperty = {
+  name: string;
+  displayName: string;
+};
+
+export type Ga4CreatedDataStream = {
+  name: string;
+  displayName: string;
+  measurementId: string | null;
+  defaultUri: string | null;
+};
+
 // Subset of the Admin API `accountSummaries` response we consume. Google sends
 // `account` as a resource-name string ("accounts/123"), not an Account object.
 // Keep the response validation at the HTTP boundary so a wire-shape drift fails
@@ -48,6 +66,7 @@ const accountSummariesResponseSchema = z.object({
     .array(
       z.object({
         account: z.string().optional(),
+        displayName: z.string().optional(),
         propertySummaries: z
           .array(
             z.object({
@@ -60,6 +79,26 @@ const accountSummariesResponseSchema = z.object({
     )
     .optional(),
   nextPageToken: z.string().optional(),
+});
+
+const createdPropertyResponseSchema = z.object({
+  name: z.string().min(1),
+  displayName: z.string().optional(),
+});
+
+const createdDataStreamResponseSchema = z.object({
+  name: z.string().min(1),
+  displayName: z.string().optional(),
+  webStreamData: z
+    .object({
+      measurementId: z.string().optional(),
+      defaultUri: z.string().optional(),
+    })
+    .optional(),
+});
+
+const provisionAccountTicketResponseSchema = z.object({
+  accountTicketId: z.string().min(1),
 });
 
 /** GA4 Data API `runReport` request body. Keep permissive — filters and order
@@ -100,12 +139,27 @@ export type Ga4ReportResponse = {
   };
 };
 
+export function isGa4InsufficientScopeError(error: unknown): boolean {
+  return (
+    error instanceof Ga4ApiError &&
+    error.status === 403 &&
+    /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(
+      error.body ?? "",
+    )
+  );
+}
+
 function messageForStatus(status: number, body: string): string {
+  if (
+    status === 403 &&
+    /ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficient authentication scopes/i.test(
+      body,
+    )
+  ) {
+    return "Google Analytics write permission is required to create a property.";
+  }
   if (status === 401 || status === 403) {
     return "Google Analytics denied access to this property (no permission, or the connection was revoked).";
-  }
-  if (status === 403 && /access/i.test(body)) {
-    return "Google Analytics denied access to this property. Reconnect with an account that has access.";
   }
   if (status === 404) {
     return "Google Analytics property not found. It may have been deleted.";
@@ -179,44 +233,145 @@ export function createGa4Client(opts: {
     return (await response.json()) as T;
   }
 
+  async function listAccountSummaries(): Promise<{
+    accounts: Ga4AccountSummary[];
+    properties: Ga4Property[];
+  }> {
+    const accountMap = new Map<string, Ga4AccountSummary>();
+    const properties: Ga4Property[] = [];
+    let pageToken: string | undefined;
+
+    do {
+      const url = new URL(`${GA4_ADMIN_API_BASE}/accountSummaries`);
+      url.searchParams.set("pageSize", "200");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+
+      const data = accountSummariesResponseSchema.parse(
+        await request<unknown>(url.toString()),
+      );
+      for (const summary of data.accountSummaries ?? []) {
+        const accountId = summary.account;
+        if (!accountId) continue;
+        if (!accountMap.has(accountId)) {
+          accountMap.set(accountId, {
+            accountId,
+            displayName: summary.displayName || accountId,
+          });
+        }
+        for (const prop of summary.propertySummaries ?? []) {
+          if (!prop.property) continue;
+          properties.push({
+            property: prop.property,
+            displayName: prop.displayName ?? prop.property,
+            accountId,
+          });
+        }
+      }
+
+      pageToken = data.nextPageToken?.trim() || undefined;
+    } while (pageToken);
+
+    return {
+      accounts: Array.from(accountMap.values()),
+      properties,
+    };
+  }
+
   return {
     async getUserInfoEmail(): Promise<string | null> {
       const data = await request<{ email?: unknown }>(GOOGLE_USERINFO_URL);
       return typeof data.email === "string" ? data.email : null;
     },
 
+    /** Admin API `accountSummaries.list` — returns both accessible GA
+     *  accounts (even when they have zero properties) and flattened GA4 properties. */
+    listAccountSummaries,
+
     /** Admin API `accountSummaries.list` — every GA4 property the grant can
      *  see, flattened to a selectable list. Each property is a
      *  "properties/NNN" resource name used verbatim by runReport. */
     async listProperties(): Promise<Ga4Property[]> {
-      const properties: Ga4Property[] = [];
-      let pageToken: string | undefined;
+      const result = await listAccountSummaries();
+      return result.properties;
+    },
 
-      do {
-        const url = new URL(`${GA4_ADMIN_API_BASE}/accountSummaries`);
-        url.searchParams.set("pageSize", "200");
-        if (pageToken) url.searchParams.set("pageToken", pageToken);
+    /** Admin API `properties.create` — creates a standard GA4 property under
+     *  an existing Google Analytics account (`accounts/{id}`). */
+    async createProperty(input: {
+      parent: string;
+      displayName: string;
+      timeZone: string;
+      currencyCode: string;
+    }): Promise<Ga4CreatedProperty> {
+      const data = createdPropertyResponseSchema.parse(
+        await request<unknown>(`${GA4_ADMIN_API_BASE}/properties`, {
+          method: "POST",
+          body: {
+            parent: input.parent,
+            displayName: input.displayName,
+            timeZone: input.timeZone,
+            currencyCode: input.currencyCode,
+          },
+        }),
+      );
+      return {
+        name: data.name,
+        displayName: data.displayName ?? input.displayName,
+      };
+    },
 
-        const data = accountSummariesResponseSchema.parse(
-          await request<unknown>(url.toString()),
-        );
-        for (const summary of data.accountSummaries ?? []) {
-          const accountId = summary.account;
-          if (!accountId) continue;
-          for (const prop of summary.propertySummaries ?? []) {
-            if (!prop.property) continue;
-            properties.push({
-              property: prop.property,
-              displayName: prop.displayName ?? prop.property,
-              accountId,
-            });
-          }
-        }
+    /** Admin API `properties.dataStreams.create` — adds a Web Data Stream to a
+     *  GA4 property and returns the generated `G-...` Measurement ID. */
+    async createWebDataStream(input: {
+      propertyId: string;
+      displayName: string;
+      defaultUri: string;
+    }): Promise<Ga4CreatedDataStream> {
+      const data = createdDataStreamResponseSchema.parse(
+        await request<unknown>(
+          `${GA4_ADMIN_API_BASE}/${input.propertyId}/dataStreams`,
+          {
+            method: "POST",
+            body: {
+              type: "WEB_DATA_STREAM",
+              displayName: input.displayName,
+              webStreamData: {
+                defaultUri: input.defaultUri,
+              },
+            },
+          },
+        ),
+      );
+      return {
+        name: data.name,
+        displayName: data.displayName ?? input.displayName,
+        measurementId: data.webStreamData?.measurementId ?? null,
+        defaultUri: data.webStreamData?.defaultUri ?? input.defaultUri,
+      };
+    },
 
-        pageToken = data.nextPageToken?.trim() || undefined;
-      } while (pageToken);
-
-      return properties;
+    /** Admin API `accounts.provisionAccountTicket` — starts Google Analytics ToS
+     *  acceptance for users who do not yet have a Google Analytics Account. */
+    async provisionAccountTicket(input: {
+      displayName: string;
+      regionCode: string;
+      redirectUri: string;
+    }): Promise<{ accountTicketId: string }> {
+      return provisionAccountTicketResponseSchema.parse(
+        await request<unknown>(
+          `${GA4_ADMIN_API_BASE}/accounts:provisionAccountTicket`,
+          {
+            method: "POST",
+            body: {
+              account: {
+                displayName: input.displayName,
+                regionCode: input.regionCode,
+              },
+              redirectUri: input.redirectUri,
+            },
+          },
+        ),
+      );
     },
 
     /** Data API `properties/{property}:runReport`. `property` is the verbatim

@@ -121,4 +121,132 @@ describe("ga4Client", () => {
       "https://analyticsadmin.googleapis.com/v1beta/accountSummaries?pageSize=200&pageToken=next+page",
     );
   });
+
+  it("lists GA accounts even when propertySummaries are empty", async () => {
+    mocks.fetch.mockResolvedValue(
+      jsonResponse({
+        accountSummaries: [
+          {
+            name: "accountSummaries/999",
+            account: "accounts/999",
+            displayName: "Empty GA Account",
+            propertySummaries: [],
+          },
+        ],
+      }),
+    );
+
+    const { createGa4Client } = await import("./ga4Client");
+    const summaries = await createGa4Client({
+      userId: "u1",
+    }).listAccountSummaries();
+
+    expect(summaries).toEqual({
+      accounts: [
+        { accountId: "accounts/999", displayName: "Empty GA Account" },
+      ],
+      properties: [],
+    });
+  });
+
+  it("creates a GA4 property, web data stream, and account provisioning ticket", async () => {
+    mocks.fetch
+      .mockResolvedValueOnce(
+        jsonResponse({
+          name: "properties/555666",
+          displayName: "Quimbleshaw",
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          name: "properties/555666/dataStreams/777",
+          displayName: "Quimbleshaw",
+          webStreamData: {
+            measurementId: "G-ABC1234567",
+            defaultUri: "https://thequimbleshaw.com",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          accountTicketId: "ticket-xyz-99",
+        }),
+      );
+
+    const { createGa4Client } = await import("./ga4Client");
+    const client = createGa4Client({
+      userId: "u1",
+      ga4AccountId: "google-sub",
+    });
+
+    const prop = await client.createProperty({
+      parent: "accounts/123",
+      displayName: "Quimbleshaw",
+      timeZone: "Asia/Jakarta",
+      currencyCode: "IDR",
+    });
+    expect(prop).toEqual({
+      name: "properties/555666",
+      displayName: "Quimbleshaw",
+    });
+    expect(mocks.fetch.mock.calls[0]?.[0]).toBe(
+      "https://analyticsadmin.googleapis.com/v1beta/properties",
+    );
+
+    const stream = await client.createWebDataStream({
+      propertyId: "properties/555666",
+      displayName: "Quimbleshaw",
+      defaultUri: "https://thequimbleshaw.com",
+    });
+    expect(stream).toEqual({
+      name: "properties/555666/dataStreams/777",
+      displayName: "Quimbleshaw",
+      measurementId: "G-ABC1234567",
+      defaultUri: "https://thequimbleshaw.com",
+    });
+    expect(mocks.fetch.mock.calls[1]?.[0]).toBe(
+      "https://analyticsadmin.googleapis.com/v1beta/properties/555666/dataStreams",
+    );
+
+    const ticket = await client.provisionAccountTicket({
+      displayName: "Quimbleshaw",
+      regionCode: "ID",
+      redirectUri: "https://seotool.im/api/ga4/provision/callback",
+    });
+    expect(ticket).toEqual({ accountTicketId: "ticket-xyz-99" });
+    expect(mocks.fetch.mock.calls[2]?.[0]).toBe(
+      "https://analyticsadmin.googleapis.com/v1beta/accounts:provisionAccountTicket",
+    );
+  });
+
+  it("detects insufficient scope errors on 403 responses", async () => {
+    mocks.fetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 403,
+            status: "PERMISSION_DENIED",
+            details: [{ reason: "ACCESS_TOKEN_SCOPE_INSUFFICIENT" }],
+          },
+        }),
+        { status: 403 },
+      ),
+    );
+
+    const { createGa4Client, isGa4InsufficientScopeError } =
+      await import("./ga4Client");
+
+    let caught: unknown;
+    try {
+      await createGa4Client({ userId: "u1" }).createProperty({
+        parent: "accounts/123",
+        displayName: "Test",
+        timeZone: "UTC",
+        currencyCode: "USD",
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(isGa4InsufficientScopeError(caught)).toBe(true);
+  });
 });

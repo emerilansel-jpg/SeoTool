@@ -1,12 +1,18 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { account } from "@/db/schema";
-import { GA4_OAUTH_PROVIDER_ID } from "@/shared/ga4";
+import {
+  GA4_OAUTH_PROVIDER_ID,
+  GA4_PROVISION_CALLBACK_PATH,
+  hasGa4EditScope,
+} from "@/shared/ga4";
 import { AppError } from "@/server/lib/errors";
 import {
   createGa4Client,
   Ga4ApiError,
   Ga4TokenError,
+  isGa4InsufficientScopeError,
+  type Ga4AccountSummary,
   type Ga4Property,
   type Ga4ReportRequest,
   type Ga4ReportResponse,
@@ -28,14 +34,34 @@ type Ga4ReportResult = {
   response: Ga4ReportResponse;
 };
 
+const CREATE_NEW_GA_ACCOUNT_SENTINEL = "__create_new__";
+
 type Ga4PropertyListResult = {
   accounts: Array<{
     accountId: string;
     email: string | null;
     requiresReconnect: boolean;
+    hasEditScope: boolean;
+    gaAccounts: Ga4AccountSummary[];
     properties: Ga4Property[];
   }>;
 };
+
+export type CreateGa4PropertyResult =
+  | {
+      status: "connected";
+      propertyId: string;
+      propertyName: string;
+      measurementId: string | null;
+      defaultUri: string | null;
+    }
+  | {
+      status: "scope_required";
+    }
+  | {
+      status: "tos_required";
+      tosUrl: string;
+    };
 
 /** Thrown when a project has no connected GA4 property. */
 export class Ga4NotConnectedError extends Error {
@@ -67,7 +93,11 @@ async function userHasGrant(userId: string): Promise<boolean> {
 
 async function listGrantsForUser(userId: string) {
   return db
-    .select({ id: account.id, accountId: account.accountId })
+    .select({
+      id: account.id,
+      accountId: account.accountId,
+      scope: account.scope,
+    })
     .from(account)
     .where(
       and(
@@ -100,7 +130,8 @@ async function listPropertiesForUserWithGrantStatus(
       });
 
       try {
-        const properties = await client.listProperties();
+        const { accounts: gaAccounts, properties } =
+          await client.listAccountSummaries();
         let email: string | null = null;
         try {
           email = await client.getUserInfoEmail();
@@ -111,6 +142,8 @@ async function listPropertiesForUserWithGrantStatus(
           accountId: grant.accountId,
           email,
           requiresReconnect: false,
+          hasEditScope: hasGa4EditScope(grant.scope),
+          gaAccounts,
           properties,
         };
       } catch (error) {
@@ -125,6 +158,8 @@ async function listPropertiesForUserWithGrantStatus(
           accountId: grant.accountId,
           email: null,
           requiresReconnect: true,
+          hasEditScope: hasGa4EditScope(grant.scope),
+          gaAccounts: [],
           properties: [],
         };
       }
@@ -240,11 +275,144 @@ async function getReport(input: Ga4ReportInput): Promise<Ga4ReportResult> {
   };
 }
 
+/** Provision a new GA4 property (and Analytics account via ToS ticket if
+ *  needed), create its Web Data Stream, and bind the property to the project. */
+async function createPropertyAndConnect(input: {
+  projectId: string;
+  organizationId: string;
+  userId: string;
+  googleAccountId?: string;
+  gaAccountId?: string;
+  existingAccountIds?: string[];
+  afterTosRedirect?: boolean;
+  accountDisplayName?: string;
+  regionCode?: string;
+  propertyName: string;
+  websiteUrl: string;
+  timeZone: string;
+  currencyCode: string;
+  returnOrigin: string;
+}): Promise<CreateGa4PropertyResult> {
+  const grants = await listGrantsForUser(input.userId);
+  const grant = input.googleAccountId
+    ? grants.find((g) => g.accountId === input.googleAccountId)
+    : grants[0];
+  if (!grant || !hasGa4EditScope(grant.scope)) {
+    return { status: "scope_required" };
+  }
+
+  const client = createGa4Client({
+    userId: input.userId,
+    ga4AccountId: grant.accountId,
+  });
+
+  try {
+    let parentAccount: string | undefined;
+    if (
+      input.gaAccountId &&
+      input.gaAccountId !== CREATE_NEW_GA_ACCOUNT_SENTINEL
+    ) {
+      parentAccount = input.gaAccountId;
+    } else if (input.gaAccountId !== CREATE_NEW_GA_ACCOUNT_SENTINEL) {
+      const { accounts: gaAccounts } = await client.listAccountSummaries();
+      if (input.existingAccountIds && input.existingAccountIds.length > 0) {
+        const previousSet = new Set(input.existingAccountIds);
+        const newlyCreated = gaAccounts.find(
+          (entry) => !previousSet.has(entry.accountId),
+        );
+        parentAccount = newlyCreated?.accountId;
+      } else {
+        parentAccount = gaAccounts[0]?.accountId;
+      }
+    }
+
+    if (!parentAccount) {
+      if (input.afterTosRedirect) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Google Analytics account creation was not completed. Please accept the Google Analytics Terms of Service and try again.",
+        );
+      }
+      const ticket = await client.provisionAccountTicket({
+        displayName: input.accountDisplayName?.trim() || input.propertyName,
+        regionCode: (input.regionCode?.trim() || "US").toUpperCase(),
+        redirectUri: `${input.returnOrigin}${GA4_PROVISION_CALLBACK_PATH}`,
+      });
+      return {
+        status: "tos_required",
+        tosUrl: `https://analytics.google.com/analytics/web/?provisioningSignup=false#/termsofservice/${encodeURIComponent(ticket.accountTicketId)}`,
+      };
+    }
+
+    const createdProperty = await client.createProperty({
+      parent: parentAccount,
+      displayName: input.propertyName,
+      timeZone: input.timeZone,
+      currencyCode: input.currencyCode,
+    });
+
+    let measurementId: string | null = null;
+    let defaultUri: string | null = input.websiteUrl;
+    try {
+      const stream = await client.createWebDataStream({
+        propertyId: createdProperty.name,
+        displayName: input.propertyName,
+        defaultUri: input.websiteUrl,
+      });
+      measurementId = stream.measurementId;
+      defaultUri = stream.defaultUri;
+    } catch (streamError) {
+      console.warn(
+        "Created GA4 property but failed to create initial web data stream:",
+        createdProperty.name,
+        streamError,
+      );
+    }
+
+    let connectedAccountEmail: string | null = null;
+    try {
+      connectedAccountEmail = await client.getUserInfoEmail();
+    } catch {
+      connectedAccountEmail = null;
+    }
+
+    await Ga4ConnectionRepository.upsert({
+      projectId: input.projectId,
+      organizationId: input.organizationId,
+      propertyId: createdProperty.name,
+      propertyName: createdProperty.displayName,
+      connectedByUserId: input.userId,
+      ga4AccountId: grant.accountId,
+      connectedAccountEmail,
+    });
+
+    return {
+      status: "connected",
+      propertyId: createdProperty.name,
+      propertyName: createdProperty.displayName,
+      measurementId,
+      defaultUri,
+    };
+  } catch (error) {
+    if (isGa4InsufficientScopeError(error)) {
+      return { status: "scope_required" };
+    }
+    if (error instanceof Ga4ApiError && error.status === 403) {
+      throw new AppError(
+        "FORBIDDEN",
+        "This Google Analytics account does not allow creating properties. Choose another account or create a new Google Analytics account.",
+      );
+    }
+    throw error;
+  }
+}
+
 export const Ga4Service = {
   getConnection,
   userHasGrant,
   listPropertiesForUserWithGrantStatus,
   setProperty,
+  createPropertyAndConnect,
   disconnect,
   getReport,
 };

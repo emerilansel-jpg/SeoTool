@@ -10,6 +10,20 @@ import {
   PropertyPicker,
   type Ga4PropertySelection,
 } from "@/client/features/ga4/PropertyPicker";
+import { CreateGa4PropertyForm } from "@/client/features/ga4/CreateGa4PropertyForm";
+import {
+  Ga4ConnectedState,
+  Ga4IntegrationCard,
+} from "@/client/features/ga4/Ga4ConnectionParts";
+import {
+  readProvisionReturnParams,
+  type ProvisionReturnState,
+} from "@/client/features/ga4/ga4-provision-draft";
+import {
+  GA4_GRANT_STATUS_KEY,
+  invalidateGa4ProjectQueries,
+  useGa4ProvisionFlow,
+} from "@/client/features/ga4/useGa4ProvisionFlow";
 import { startGa4Link } from "@/client/features/ga4/startGa4Link";
 import {
   disconnectGa4,
@@ -18,19 +32,24 @@ import {
   setGa4Property,
 } from "@/serverFunctions/ga4";
 
-const GRANT_STATUS_KEY = ["ga4GrantStatus"];
-
 export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
   const hosted = isHostedClientAuthMode();
   const queryClient = useQueryClient();
+  const [pendingProvision, setPendingProvision] =
+    React.useState<ProvisionReturnState | null>(() =>
+      readProvisionReturnParams(),
+    );
+  const clearPendingProvision = React.useCallback(
+    () => setPendingProvision(null),
+    [],
+  );
   const [picking, setPicking] = React.useState(false);
   const [selection, setSelection] = React.useState<Ga4PropertySelection | null>(
     null,
   );
 
-  const connectionKey = ["ga4Connection", projectId];
   const connectionQuery = useQuery({
-    queryKey: connectionKey,
+    queryKey: ["ga4Connection", projectId],
     queryFn: () => getGa4Connection({ data: { projectId } }),
   });
   const connection = connectionQuery.data;
@@ -42,23 +61,38 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
   const propertiesQuery = useQuery({
     queryKey: ["ga4Properties", projectId],
     queryFn: () => listGa4Properties({ data: { projectId } }),
-    enabled: Boolean(showPicker && !selfHostedNeedsSetup),
+    enabled: Boolean((showPicker || pendingProvision) && !selfHostedNeedsSetup),
   });
+
   const accounts = React.useMemo(
     () => propertiesQuery.data?.accounts ?? [],
     [propertiesQuery.data?.accounts],
+  );
+  const healthyAccounts = React.useMemo(
+    () => accounts.filter((account) => !account.requiresReconnect),
+    [accounts],
   );
   const requiresReconnect = accounts.some(
     (account) => account.requiresReconnect,
   );
 
+  const provision = useGa4ProvisionFlow({
+    projectId,
+    queryClient,
+    accounts,
+    healthyAccounts,
+    propertiesLoaded: propertiesQuery.isSuccess,
+    pendingProvision,
+    clearPendingProvision,
+    onConnected: () => setPicking(false),
+  });
+
   React.useEffect(() => {
     if (!requiresReconnect) return;
-
     void queryClient.invalidateQueries({
       queryKey: ["ga4Connection", projectId],
     });
-    void queryClient.invalidateQueries({ queryKey: GRANT_STATUS_KEY });
+    void queryClient.invalidateQueries({ queryKey: GA4_GRANT_STATUS_KEY });
   }, [requiresReconnect, queryClient, projectId]);
 
   React.useEffect(() => {
@@ -84,24 +118,7 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
       captureClientEvent("ga4:property_select");
       toast.success("Google Analytics connected");
       setPicking(false);
-      void queryClient.invalidateQueries({ queryKey: connectionKey });
-      void queryClient.invalidateQueries({ queryKey: GRANT_STATUS_KEY });
-      // The GA4 report caches {connected:false}; refresh it so the page shows
-      // data right after connecting instead of the stale card.
-      void queryClient.invalidateQueries({
-        queryKey: ["ga4Report", projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["ga4ReportTable", projectId],
-      });
-      // The dashboard embeds this card and swaps it for the GA4 stats card once
-      // activation reports the connection.
-      void queryClient.invalidateQueries({
-        queryKey: ["dashboardActivation", projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["dashboardGa4Report", projectId],
-      });
+      invalidateGa4ProjectQueries(queryClient, projectId);
     },
     onError: (error) => toast.error(getStandardErrorMessage(error)),
   });
@@ -110,24 +127,10 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
     mutationFn: () => disconnectGa4({ data: { projectId } }),
     onSuccess: () => {
       toast.success("Google Analytics disconnected");
+      provision.resetProvisionState();
       setPicking(false);
       setSelection(null);
-      void queryClient.invalidateQueries({ queryKey: connectionKey });
-      // Disconnect can drop the account-level grant server-side; keep the
-      // shared grant-status cache honest.
-      void queryClient.invalidateQueries({ queryKey: GRANT_STATUS_KEY });
-      void queryClient.invalidateQueries({
-        queryKey: ["ga4Report", projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["ga4ReportTable", projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["dashboardActivation", projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["dashboardGa4Report", projectId],
-      });
+      invalidateGa4ProjectQueries(queryClient, projectId);
     },
     onError: (error) => toast.error(getStandardErrorMessage(error)),
   });
@@ -135,7 +138,7 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
   const handleConnect = () => void startGa4Link(window.location.href);
 
   return (
-    <IntegrationCard
+    <Ga4IntegrationCard
       status={
         connectionQuery.isLoading || connectionQuery.isError
           ? undefined
@@ -169,11 +172,27 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
         </div>
       ) : selfHostedNeedsSetup ? (
         <Ga4SelfHostedSetupWarning />
+      ) : pendingProvision &&
+        (propertiesQuery.isLoading || provision.isSubmittingCreate) ? (
+        <div className="flex items-center gap-2 text-sm text-base-content/60">
+          <span className="loading loading-spinner loading-sm" />
+          Creating your Google Analytics 4 property…
+        </div>
+      ) : provision.creating && healthyAccounts.length > 0 ? (
+        <CreateGa4PropertyForm
+          accounts={healthyAccounts}
+          project={provision.projectSummary}
+          pending={provision.isSubmittingCreate}
+          onSubmit={provision.submitCreateProperty}
+          onCancel={provision.cancelCreating}
+        />
       ) : connected && !picking ? (
-        <ConnectedState
+        <Ga4ConnectedState
           propertyName={connection?.propertyName ?? ""}
           propertyId={connection?.propertyId ?? ""}
           connectedByEmail={connection?.connectedByEmail ?? null}
+          createdTag={provision.createdTag}
+          onDismissTag={provision.dismissCreatedTag}
           onChange={() => {
             setSelection(null);
             setPicking(true);
@@ -192,6 +211,7 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
           saving={setPropertyMutation.isPending}
           onRetry={() => void propertiesQuery.refetch()}
           onReconnect={handleConnect}
+          onStartCreate={hosted ? provision.startCreating : undefined}
           secondaryAction={
             connected
               ? { label: "Cancel", onClick: () => setPicking(false) }
@@ -219,125 +239,6 @@ export function Ga4ConnectionCard({ projectId }: { projectId: string }) {
           </button>
         </div>
       )}
-    </IntegrationCard>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Card shell
-// ---------------------------------------------------------------------------
-
-function IntegrationCard({
-  status,
-  children,
-}: {
-  status?: "connected" | "disconnected" | "setup_required";
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="overflow-hidden rounded-xl border border-base-300 bg-base-100">
-      <div className="flex items-start justify-between gap-4 p-5 sm:p-6">
-        <h2 className="text-base font-semibold leading-tight">
-          Google Analytics 4
-        </h2>
-        {status ? <StatusPill status={status} /> : null}
-      </div>
-      <div className="border-t border-base-300 p-5 sm:p-6">{children}</div>
-    </div>
-  );
-}
-
-function StatusPill({
-  status,
-}: {
-  status: "connected" | "disconnected" | "setup_required";
-}) {
-  const connected = status === "connected";
-  const setupRequired = status === "setup_required";
-  return (
-    <span
-      className={[
-        "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium",
-        connected
-          ? "border-success/30 bg-success/10 text-success"
-          : setupRequired
-            ? "border-warning/30 bg-warning/10 text-warning"
-            : "border-base-300 bg-base-200 text-base-content/60",
-      ].join(" ")}
-    >
-      <span
-        className={[
-          "size-1.5 rounded-full",
-          connected
-            ? "bg-success"
-            : setupRequired
-              ? "bg-warning"
-              : "bg-base-content/40",
-        ].join(" ")}
-      />
-      {connected
-        ? "Connected"
-        : setupRequired
-          ? "Setup required"
-          : "Not connected"}
-    </span>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Connected state
-// ---------------------------------------------------------------------------
-
-function ConnectedState({
-  propertyName,
-  propertyId,
-  connectedByEmail,
-  onChange,
-  onDisconnect,
-  disconnecting,
-}: {
-  propertyName: string;
-  propertyId: string;
-  connectedByEmail: string | null;
-  onChange: () => void;
-  onDisconnect: () => void;
-  disconnecting: boolean;
-}) {
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-3 rounded-lg border border-base-300 bg-base-200/40 p-3.5">
-        <div className="grid size-9 shrink-0 place-items-center rounded-md border border-base-300 bg-base-100">
-          <GoogleGlyph className="size-[18px]" />
-        </div>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{propertyName}</p>
-          <p className="truncate font-mono text-xs text-base-content/55">
-            {propertyId}
-          </p>
-          {connectedByEmail ? (
-            <p className="truncate text-xs text-base-content/55">
-              Connected by {connectedByEmail}
-            </p>
-          ) : null}
-        </div>
-      </div>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          onClick={onChange}
-        >
-          Change property
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm text-error hover:bg-error/10"
-          onClick={onDisconnect}
-          disabled={disconnecting}
-        >
-          Disconnect
-        </button>
-      </div>
-    </div>
+    </Ga4IntegrationCard>
   );
 }
