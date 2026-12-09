@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { env } from "cloudflare:workers";
 import { getAuth, hasHostedAuthConfig } from "@/lib/auth";
 import { isHostedAuthMode } from "@/lib/auth-mode";
+import { normalizeGenericOAuthCallbackRequest } from "@/lib/generic-oauth-callback";
 
 async function handleAuthRequest(request: Request) {
   if (!isHostedAuthMode(env.AUTH_MODE)) {
@@ -18,7 +19,9 @@ async function handleAuthRequest(request: Request) {
 
   try {
     const auth = getAuth();
-    return await auth.handler(request);
+    const normalizedRequest =
+      await normalizeGenericOAuthCallbackRequest(request);
+    return await auth.handler(normalizedRequest);
   } catch (error) {
     console.error("Better Auth request failed:", error);
     const message =

@@ -1,11 +1,40 @@
 import { env } from "cloudflare:workers";
 import { genericOAuth, organization } from "better-auth/plugins";
 import { baseAuthOptions } from "@/lib/auth-options";
+import { getLegacyGenericOAuthRedirectUri } from "@/lib/generic-oauth-callback";
 import { GSC_OAUTH_PROVIDER_ID, GSC_OAUTH_SCOPES } from "@/shared/gsc";
 import { GA4_OAUTH_PROVIDER_ID, GA4_OAUTH_SCOPES } from "@/shared/ga4";
 import { sendHostedTeamInvitationEmail } from "@/server/email/loops";
 
+function createGoogleGenericOAuthProvider(opts: {
+  providerId: string;
+  scopes: readonly string[];
+  clientId: string;
+  clientSecret: string;
+  baseUrl?: string;
+}) {
+  const redirectURI = getLegacyGenericOAuthRedirectUri(
+    opts.baseUrl,
+    opts.providerId,
+  );
+  return {
+    providerId: opts.providerId,
+    clientId: opts.clientId,
+    clientSecret: opts.clientSecret,
+    discoveryUrl:
+      "https://accounts.google.com/.well-known/openid-configuration",
+    ...(redirectURI ? { redirectURI } : {}),
+    scopes: [...opts.scopes],
+    accessType: "offline" as const, // request a refresh token
+    prompt: "select_account consent" as const,
+    pkce: true,
+  };
+}
+
 export function createBaseAuthConfig() {
+  const googleClientId = env.GOOGLE_CLIENT_ID?.trim() ?? "";
+  const googleClientSecret = env.GOOGLE_CLIENT_SECRET?.trim() ?? "";
+  const authBaseUrl = env.BETTER_AUTH_URL;
   return {
     ...baseAuthOptions,
     advanced: {
@@ -56,31 +85,23 @@ export function createBaseAuthConfig() {
       }),
       genericOAuth({
         config: [
-          {
+          createGoogleGenericOAuthProvider({
             providerId: GSC_OAUTH_PROVIDER_ID,
-            clientId: env.GOOGLE_CLIENT_ID?.trim() ?? "",
-            clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() ?? "",
-            discoveryUrl:
-              "https://accounts.google.com/.well-known/openid-configuration",
-            scopes: [...GSC_OAUTH_SCOPES],
-            accessType: "offline", // request a refresh token
-            prompt: "select_account consent",
-            pkce: true,
-          },
-          {
-            // Separate provider so the GA4 grant carries only its own scope
-            // (analytics.readonly) — least-privilege per connection, and the GSC
-            // grant never needs re-consent when a user adds Analytics.
+            scopes: GSC_OAUTH_SCOPES,
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+            baseUrl: authBaseUrl,
+          }),
+          // Separate provider so the GA4 grant carries only its own scope
+          // (analytics.readonly) — least-privilege per connection, and the GSC
+          // grant never needs re-consent when a user adds Analytics.
+          createGoogleGenericOAuthProvider({
             providerId: GA4_OAUTH_PROVIDER_ID,
-            clientId: env.GOOGLE_CLIENT_ID?.trim() ?? "",
-            clientSecret: env.GOOGLE_CLIENT_SECRET?.trim() ?? "",
-            discoveryUrl:
-              "https://accounts.google.com/.well-known/openid-configuration",
-            scopes: [...GA4_OAUTH_SCOPES],
-            accessType: "offline",
-            prompt: "select_account consent",
-            pkce: true,
-          },
+            scopes: GA4_OAUTH_SCOPES,
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+            baseUrl: authBaseUrl,
+          }),
         ],
       }),
     ],
