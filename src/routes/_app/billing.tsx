@@ -6,9 +6,12 @@ import { useSession } from "@/lib/auth-client";
 import { isHostedClientAuthMode } from "@/lib/auth-mode";
 import { getStandardErrorMessage } from "@/client/lib/error-messages";
 import { getStoredRedditAttribution } from "@/client/lib/reddit-attribution";
+import { BillingCreditHistory } from "@/client/features/billing/BillingCreditHistory";
 import { BillingUsageChart } from "@/client/features/billing/BillingUsageChart";
 import { BillingFeatureBreakdown } from "@/client/features/billing/BillingFeatureBreakdown";
+import { CreditBalanceCard } from "@/client/features/billing/CreditBalanceCard";
 import { getBillingRouteState } from "@/client/features/billing/route-state";
+import { invalidateCreditQueries } from "@/client/features/billing/billing-query-keys";
 import { usePlanTier } from "@/client/features/billing/use-billing";
 import { captureRedditConversionEvent } from "@/serverFunctions/redditConversions";
 import {
@@ -135,6 +138,7 @@ function BillingPage() {
           }
           setTopupStatus("completed");
           window.history.replaceState({}, "", "/billing?topup=complete");
+          invalidateCreditQueries(queryClient);
           await quotaQuery.refetch();
         })
         .catch(() => {
@@ -154,12 +158,13 @@ function BillingPage() {
         if (!result.completed) throw new Error("Payment capture is pending");
         setTopupStatus("completed");
         window.history.replaceState({}, "", "/billing?topup=complete");
+        invalidateCreditQueries(queryClient);
         await quotaQuery.refetch();
       })
       .catch(() => {
         setTopupStatus("error");
       });
-  }, [captureTopup, quotaQuery]);
+  }, [captureTopup, queryClient, quotaQuery]);
 
   async function handleManageSubscription() {
     setIsPortalLoading(true);
@@ -273,6 +278,8 @@ function BillingPage() {
         />
       ) : null}
 
+      <CreditBalanceCard />
+
       <div className="rounded-lg border border-base-300 bg-base-100 overflow-hidden">
         <div className="border-b border-base-300 bg-base-200 p-4">
           <h2 className="font-medium">Current Usage limits</h2>
@@ -357,6 +364,7 @@ function BillingPage() {
 
       <BillingUsageChart />
       <BillingFeatureBreakdown />
+      <BillingCreditHistory />
 
       <CreditPricingGuideModal
         isOpen={isCreditGuideOpen}

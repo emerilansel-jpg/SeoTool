@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import {
-  PAYPAL_CREDITS_FEATURE_ID,
-  PAYPAL_TOPUP_CREDITS_FEATURE_ID,
-  creditsToUsd,
-} from "@/shared/billing";
+  BILLING_USAGE_EVENTS_QUERY_KEY,
+  getLast30DayUsageRange,
+} from "@/client/features/billing/billing-query-keys";
+import { CREDITS_PER_USD, creditsToUsd } from "@/shared/billing";
 import {
   creditFeatureLabel,
   mapDataforseoPathToCreditFeature,
@@ -12,13 +12,7 @@ import {
   getBillingUsageEvents,
   type BillingUsageEvent,
 } from "@/serverFunctions/billing";
-
-const BILLING_USAGE_FEATURE_IDS: string[] = [
-  PAYPAL_CREDITS_FEATURE_ID,
-  PAYPAL_TOPUP_CREDITS_FEATURE_ID,
-];
-
-const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+import { useSession } from "@/lib/auth-client";
 
 type BillingUsageEventProperties = {
   creditFeature?: unknown;
@@ -31,19 +25,6 @@ type BillingFeatureBreakdownRow = {
   label: string;
   usd: number;
 };
-
-type BillingUsageRange = {
-  start: number;
-  end: number;
-};
-
-function getLast30DayUsageRange(): BillingUsageRange {
-  const end = Date.now();
-  return {
-    start: end - THIRTY_DAYS_MS,
-    end,
-  };
-}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -134,15 +115,18 @@ export function getBillingFeatureBreakdownRows(
 }
 
 export function BillingFeatureBreakdown() {
+  const { data: session } = useSession();
+  const hasSession = Boolean(session?.user?.id);
+
   const eventsQuery = useQuery({
-    queryKey: ["billing", "usage-events", BILLING_USAGE_FEATURE_IDS, "30d"],
+    queryKey: BILLING_USAGE_EVENTS_QUERY_KEY,
     queryFn: () => getBillingUsageEvents({ data: getLast30DayUsageRange() }),
-    staleTime: 60_000,
+    enabled: hasSession,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 
-  const rows = getBillingFeatureBreakdownRows(
-    (eventsQuery.data ?? []) as BillingUsageEvent[],
-  );
+  const rows = getBillingFeatureBreakdownRows(eventsQuery.data ?? []);
   const total = rows.reduce((sum, row) => sum + row.usd, 0);
 
   return (
@@ -164,22 +148,28 @@ export function BillingFeatureBreakdown() {
         </div>
       ) : (
         <ul className="space-y-2.5">
-          {rows.map((row) => (
-            <li key={row.label} className="space-y-1">
-              <div className="flex items-baseline justify-between gap-4 text-sm">
-                <span>{row.label}</span>
-                <span className="tabular-nums text-base-content/70">
-                  ${row.usd.toFixed(2)}
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-base-200">
-                <div
-                  className="h-full rounded-full bg-primary"
-                  style={{ width: `${(row.usd / total) * 100}%` }}
-                />
-              </div>
-            </li>
-          ))}
+          {rows.map((row) => {
+            const rowCredits = Math.round(row.usd * CREDITS_PER_USD);
+            return (
+              <li key={row.label} className="space-y-1">
+                <div className="flex items-baseline justify-between gap-4 text-sm">
+                  <span>{row.label}</span>
+                  <span className="tabular-nums text-base-content/75">
+                    {rowCredits.toLocaleString()} cr{" "}
+                    <span className="text-xs text-base-content/50">
+                      (${row.usd.toFixed(3)})
+                    </span>
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-base-200">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${(row.usd / total) * 100}%` }}
+                  />
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

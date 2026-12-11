@@ -1,45 +1,24 @@
 import { Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { useSession } from "@/lib/auth-client";
-import { getQuotaStateSummary } from "@/serverFunctions/billing";
+import { useCreditBalance } from "@/client/features/billing/use-billing";
 import {
   BILLING_ROUTE,
   LOW_CREDITS_THRESHOLD_USD,
-  MONTHLY_CREDIT_GRANTS,
   SUBSCRIBE_ROUTE,
-  creditsToUsd,
 } from "@/shared/billing";
 
 export function FreePlanBanner() {
-  const { data: session } = useSession();
-  const hasSession = Boolean(session?.user?.id);
+  const { planTier, totalRemaining, totalUsd, isLoading } = useCreditBalance();
 
-  const query = useQuery({
-    queryKey: ["billing", "free-plan-banner"],
-    queryFn: async () => {
-      const state = await getQuotaStateSummary({ data: undefined });
-      return state;
-    },
-    enabled: hasSession,
-    staleTime: 30_000,
-  });
-
-  if (query.isLoading || !query.data) {
+  if (isLoading) {
     return null;
   }
 
-  const planTier = query.data.planTier ?? "free";
   const isFreePlan = planTier === "free";
-
-  // Estimate remaining credits from tier defaults (actual balance is server-side)
-  const monthlyRemaining = creditsToUsd(MONTHLY_CREDIT_GRANTS[planTier] ?? 0);
-  const totalRemaining = monthlyRemaining;
-
-  const isOutOfCredits = totalRemaining <= 0 && !isFreePlan;
+  const isOutOfCredits = totalRemaining <= 0;
   const isLowCredits =
     !isOutOfCredits &&
     totalRemaining > 0 &&
-    totalRemaining < LOW_CREDITS_THRESHOLD_USD;
+    totalUsd < LOW_CREDITS_THRESHOLD_USD;
 
   const creditsActionLink = isFreePlan ? (
     <Link

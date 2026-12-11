@@ -35,14 +35,20 @@ import {
 } from "./feedbackService";
 import { FeedbackRepository } from "./feedbackRepository";
 
-// Owner notification and resolved emails are external; tests observe calls.
+// Owner, confirmation, and resolved emails are external; tests observe calls.
 const emailCalls: string[] = [];
+const emailState = { resolvedShouldFail: false };
 vi.mock("@/server/email/feedbackEmails", () => ({
+  sendFeedbackConfirmEmail: vi.fn(async (input: { displayNumber: number }) => {
+    emailCalls.push(`confirm:${input.displayNumber}`);
+    return true;
+  }),
   sendFeedbackOwnerEmail: vi.fn(async () => {
     emailCalls.push("owner");
     return true;
   }),
   sendFeedbackResolvedEmail: vi.fn(async (input: { displayNumber: number }) => {
+    if (emailState.resolvedShouldFail) return false;
     emailCalls.push(`resolved:${input.displayNumber}`);
     return true;
   }),
@@ -63,6 +69,7 @@ describe("feedback service", () => {
   beforeEach(async () => {
     await client().execute("DELETE FROM feedback");
     emailCalls.length = 0;
+    emailState.resolvedShouldFail = false;
     resetFeedbackRateLimit("ip:tester@x.com");
   });
 
@@ -85,7 +92,7 @@ describe("feedback service", () => {
 
     expect(first.displayNumber).toBe(1);
     expect(second.displayNumber).toBe(2);
-    expect(emailCalls).toEqual(["owner", "owner"]);
+    expect(emailCalls).toEqual(["owner", "confirm:1", "owner", "confirm:2"]);
   });
 
   it("rate limits to 5 reports per hour per ip+email", async () => {
@@ -151,5 +158,34 @@ describe("feedback service", () => {
       call.startsWith("resolved:"),
     );
     expect(resolvedEmails).toHaveLength(1);
+  });
+
+  it("releases notification claim if delivery fails so admin can retry", async () => {
+    const submitted = await submitFeedback({
+      data: validInput,
+      context: { userId: "user-1", clientIp: "1.2.3.4" },
+    });
+    const id = (await FeedbackRepository.list({ page: 1, pageSize: 10 }))
+      .items[0].id;
+
+    emailState.resolvedShouldFail = true;
+    const failed = await notifyReporterOfResolution({
+      id,
+      email: "tester@x.com",
+      displayNumber: submitted.displayNumber,
+      title: validInput.title,
+      messageToUser: null,
+    });
+    expect(failed).toEqual({ emailed: false, claimed: true });
+
+    emailState.resolvedShouldFail = false;
+    const retried = await notifyReporterOfResolution({
+      id,
+      email: "tester@x.com",
+      displayNumber: submitted.displayNumber,
+      title: validInput.title,
+      messageToUser: "Retried cleanly",
+    });
+    expect(retried).toEqual({ emailed: true, claimed: true });
   });
 });

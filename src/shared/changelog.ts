@@ -22,6 +22,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "1.2.0",
+    date: "2026-12-11",
+    items: [
+      {
+        type: "new",
+        text: "See your live credit balance in the sidebar along with 30-day credit spend charts, feature breakdowns, and per-action spend history in Billing.",
+        reportedByUsers: true,
+      },
+      {
+        type: "new",
+        text: "Create a new Google Analytics 4 property and web data stream directly inside Project Settings.",
+        reportedByUsers: true,
+      },
+      {
+        type: "improved",
+        text: "Keyword Research Pro Analysis now matches Discover with full competitor domains, Domain Authority weak-spot badges, accurate difficulty scoring, and one-click keyword saving.",
+        reportedByUsers: true,
+      },
+      {
+        type: "improved",
+        text: "Feedback submissions now trigger reporter confirmation emails alongside reliable resolution email delivery.",
+      },
+      {
+        type: "fixed",
+        text: "Google Search Console and GA4 connections can now be linked during project setup before choosing a paid plan.",
+        reportedByUsers: true,
+      },
+    ],
+  },
+  {
     version: "1.1.0",
     date: "2026-11-21",
     items: [

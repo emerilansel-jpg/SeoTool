@@ -1,10 +1,11 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { runBatch } from "@/db/runBatch";
 import { organization, usageCreditReservations, usageQuota } from "@/db/schema";
 import {
   PAYPAL_CREDITS_FEATURE_ID,
   PAYPAL_TOPUP_CREDITS_FEATURE_ID,
+  creditsToUsd,
 } from "@/shared/billing";
 import type { CreditFeature } from "@/shared/billing-credit-features";
 import { AppError } from "@/server/lib/errors";
@@ -261,4 +262,98 @@ export async function settleUsageCreditReservation(
 
 export function refundUsageCreditReservation(reservationId: string) {
   return settleUsageCreditReservation(reservationId, 0);
+}
+
+export type SettledCreditUsageRow = {
+  id: string;
+  creditFeature: string | null;
+  provider: string;
+  billingMode: "standard" | "byok";
+  actualCredits: number;
+  usd: number;
+  timestamp: string;
+};
+
+function parseUtcTimestampMs(raw: string): number {
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw)
+    ? `${raw.replace(" ", "T")}Z`
+    : raw;
+  return Date.parse(normalized);
+}
+
+/**
+ * List settled credit deductions for an organization, newest first.
+ * Reads from `usage_credit_reservations` so the billing UI can show both
+ * per-feature spend and exact credit transaction history.
+ */
+export async function listSettledCreditUsage(
+  organizationId: string,
+  options?: { startMs?: number; endMs?: number; limit?: number },
+): Promise<SettledCreditUsageRow[]> {
+  const limit = Math.min(1000, Math.max(1, options?.limit ?? 500));
+  const rows = await db
+    .select({
+      id: usageCreditReservations.id,
+      creditFeature: usageCreditReservations.creditFeature,
+      provider: usageCreditReservations.provider,
+      billingMode: usageCreditReservations.billingMode,
+      reservedCredits: usageCreditReservations.reservedCredits,
+      actualCredits: usageCreditReservations.actualCredits,
+      settledAt: usageCreditReservations.settledAt,
+      createdAt: usageCreditReservations.createdAt,
+    })
+    .from(usageCreditReservations)
+    .where(
+      and(
+        eq(usageCreditReservations.organizationId, organizationId),
+        eq(usageCreditReservations.status, "settled"),
+        gt(usageCreditReservations.actualCredits, 0),
+      ),
+    )
+    .orderBy(
+      desc(usageCreditReservations.settledAt),
+      desc(usageCreditReservations.createdAt),
+    )
+    .limit(limit);
+
+  const items: Array<SettledCreditUsageRow & { tsMs: number }> = [];
+  for (const row of rows) {
+    const chargedCredits = Math.min(
+      row.actualCredits ?? 0,
+      row.reservedCredits,
+    );
+    if (chargedCredits <= 0) continue;
+
+    const timestamp = row.settledAt ?? row.createdAt;
+    const tsMs = parseUtcTimestampMs(timestamp);
+    if (
+      options?.startMs != null &&
+      Number.isFinite(tsMs) &&
+      tsMs < options.startMs
+    ) {
+      continue;
+    }
+    if (
+      options?.endMs != null &&
+      Number.isFinite(tsMs) &&
+      tsMs > options.endMs
+    ) {
+      continue;
+    }
+
+    items.push({
+      id: row.id,
+      creditFeature: row.creditFeature,
+      provider: row.provider,
+      billingMode: row.billingMode,
+      actualCredits: chargedCredits,
+      usd: creditsToUsd(chargedCredits),
+      timestamp,
+      tsMs: Number.isFinite(tsMs) ? tsMs : 0,
+    });
+  }
+
+  return items
+    .toSorted((a, b) => b.tsMs - a.tsMs)
+    .map(({ tsMs: _tsMs, ...rest }) => rest);
 }

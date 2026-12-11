@@ -2,6 +2,7 @@ import { AppError } from "@/server/lib/errors";
 import { APP_VERSION } from "@/shared/appVersion";
 import type { SubmitFeedbackInput } from "@/types/schemas/feedback";
 import {
+  sendFeedbackConfirmEmail,
   sendFeedbackOwnerEmail,
   sendFeedbackResolvedEmail,
 } from "@/server/email/feedbackEmails";
@@ -98,13 +99,20 @@ export async function submitFeedback(input: {
   };
   await FeedbackRepository.insert(row);
 
-  // Best-effort owner notification; never blocks the reporter.
+  // Best-effort owner & reporter confirmation emails; never block submission.
   void sendFeedbackOwnerEmail({
     displayNumber,
     type: input.data.type,
     title: row.title,
     reporterEmail: row.email,
     pageUrl: row.pageUrl,
+  }).catch(() => undefined);
+
+  void sendFeedbackConfirmEmail({
+    email: row.email,
+    displayNumber,
+    type: input.data.type,
+    title: row.title,
   }).catch(() => undefined);
 
   return { displayNumber, email: row.email };
@@ -138,6 +146,10 @@ export async function notifyReporterOfResolution(input: {
     title: input.title,
     messageToUser: input.messageToUser,
   });
+
+  if (!emailed) {
+    await FeedbackRepository.clearResolvedNotification(input.id);
+  }
 
   return { emailed, claimed: true };
 }

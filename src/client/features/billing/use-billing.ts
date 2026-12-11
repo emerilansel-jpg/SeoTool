@@ -1,6 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { getQuotaStateSummary } from "@/serverFunctions/billing";
+import { CREDIT_BALANCE_QUERY_KEY } from "@/client/features/billing/billing-query-keys";
+import {
+  getCreditBalanceSummary,
+  getQuotaStateSummary,
+} from "@/serverFunctions/billing";
 import { useSession } from "@/lib/auth-client";
+import { CREDITS_PER_USD } from "@/shared/billing";
 import { PLAN_TIERS, type PlanTier } from "@/shared/plans";
 
 function isPlanTier(value: unknown): value is PlanTier {
@@ -71,6 +76,31 @@ export function useSubscriptionProblemStatus(): {
   return {
     hasProblem: query.data === "past_due" || query.data === "unpaid",
     isLoading: query.isLoading,
+  };
+}
+
+export function useCreditBalance() {
+  const { data: session } = useSession();
+  const hasSession = Boolean(session?.user?.id);
+
+  const query = useQuery({
+    queryKey: CREDIT_BALANCE_QUERY_KEY,
+    queryFn: () => getCreditBalanceSummary({ data: undefined }),
+    enabled: hasSession,
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+
+  return {
+    monthlyRemaining: query.data?.monthlyRemaining ?? 0,
+    topupRemaining: query.data?.topupRemaining ?? 0,
+    totalRemaining: query.data?.totalRemaining ?? 0,
+    totalUsd: query.data?.totalUsd ?? 0,
+    creditsPerUsd: query.data?.creditsPerUsd ?? CREDITS_PER_USD,
+    planTier: isPlanTier(query.data?.planTier) ? query.data.planTier : "free",
+    isLoading: query.isLoading,
+    isError: query.isError,
   };
 }
 

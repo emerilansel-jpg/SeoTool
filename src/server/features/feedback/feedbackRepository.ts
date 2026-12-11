@@ -122,4 +122,12 @@ export const FeedbackRepository = {
       .returning({ id: feedback.id });
     return rows.length > 0;
   },
+
+  /** Release a notification claim when external email delivery fails so admin can retry. */
+  async clearResolvedNotification(id: string): Promise<void> {
+    await db
+      .update(feedback)
+      .set({ notifiedAt: null })
+      .where(eq(feedback.id, id));
+  },
 };

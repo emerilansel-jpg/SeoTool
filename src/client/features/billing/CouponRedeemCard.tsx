@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Ticket } from "lucide-react";
 import { toast } from "sonner";
+import { invalidateCreditQueries } from "@/client/features/billing/billing-query-keys";
 import { redeemCoupon } from "@/serverFunctions/coupons";
 
 export function CouponRedeemCard({ onRedeemed }: { onRedeemed?: () => void }) {
@@ -17,8 +18,7 @@ export function CouponRedeemCard({ onRedeemed }: { onRedeemed?: () => void }) {
         `Coupon redeemed! ${result.credits.toLocaleString()} credits added to your workspace.`,
       );
       setCode("");
-      void queryClient.invalidateQueries({ queryKey: ["credit-balance"] });
-      void queryClient.invalidateQueries({ queryKey: ["quota"] });
+      invalidateCreditQueries(queryClient);
       onRedeemed?.();
     },
     onError: (error: Error) =>

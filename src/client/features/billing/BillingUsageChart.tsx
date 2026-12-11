@@ -1,8 +1,49 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
-import { getBillingUsageEvents } from "@/serverFunctions/billing";
+import {
+  BILLING_USAGE_EVENTS_QUERY_KEY,
+  getLast30DayUsageRange,
+} from "@/client/features/billing/billing-query-keys";
 import { useSession } from "@/lib/auth-client";
+import {
+  getBillingUsageEvents,
+  type BillingUsageEvent,
+} from "@/serverFunctions/billing";
+import { CREDITS_PER_USD, creditsToUsd } from "@/shared/billing";
+
+export type DailyCreditUsagePoint = {
+  date: string;
+  credits: number;
+  usd: number;
+};
+
+export function aggregateDailyCreditUsage(
+  events: BillingUsageEvent[],
+): DailyCreditUsagePoint[] {
+  const byDay = new Map<string, number>();
+
+  for (const event of events) {
+    if (!Number.isFinite(event.value) || event.value <= 0) continue;
+    const rawDate =
+      typeof event.properties?.createdAt === "string"
+        ? event.properties.createdAt
+        : "";
+    const parsed = rawDate ? Date.parse(rawDate) : Number.NaN;
+    const dayKey = Number.isFinite(parsed)
+      ? new Date(parsed).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+    byDay.set(dayKey, (byDay.get(dayKey) ?? 0) + event.value);
+  }
+
+  return [...byDay.entries()]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([date, credits]) => ({
+      date,
+      credits,
+      usd: creditsToUsd(credits),
+    }));
+}
 
 export function BillingUsageChart() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -22,59 +63,40 @@ export function BillingUsageChart() {
     return () => observer.disconnect();
   }, []);
 
-  // Fetch usage events from local DB
-  const now = Date.now();
-  const thirtyDaysAgo = now - 30 * 24 * 60 * 60 * 1000;
-
   const eventsQuery = useQuery({
-    queryKey: ["billing", "usage-events", thirtyDaysAgo, now],
-    queryFn: async () => {
-      const events = await getBillingUsageEvents({
-        data: { start: thirtyDaysAgo, end: now },
-      });
-      return events;
-    },
+    queryKey: BILLING_USAGE_EVENTS_QUERY_KEY,
+    queryFn: () => getBillingUsageEvents({ data: getLast30DayUsageRange() }),
     enabled: hasSession,
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 
   const events = Array.isArray(eventsQuery.data) ? eventsQuery.data : [];
-  const chartData = events.map((event) => {
-    const properties =
-      typeof event.properties === "object" && event.properties !== null
-        ? (event.properties as Record<string, unknown>)
-        : {};
-    const monthlyRemaining =
-      typeof properties.monthly_remaining === "number"
-        ? properties.monthly_remaining
-        : 0;
-    return {
-      date: new Date().toISOString(),
-      credits: monthlyRemaining / 1000,
-    };
-  });
-
-  const totalSpend = chartData.reduce(
-    (sum: number, d: { credits: number }) => sum + d.credits,
-    0,
-  );
+  const chartData = aggregateDailyCreditUsage(events);
+  const totalCredits = chartData.reduce((sum, d) => sum + d.credits, 0);
+  const totalUsd = creditsToUsd(totalCredits);
 
   return (
     <div className="rounded-lg border border-base-300 bg-base-100 p-4 space-y-3">
       <div className="flex items-baseline justify-between gap-4">
-        <span className="font-semibold">Usage</span>
+        <span className="font-semibold">Credits spent</span>
         <span className="text-xs text-base-content/50">Last 30 days</span>
       </div>
 
-      <div className="text-2xl font-semibold tabular-nums">
-        ${totalSpend.toFixed(2)}
+      <div className="flex flex-wrap items-baseline gap-2">
+        <span className="text-2xl font-semibold tabular-nums">
+          {totalCredits.toLocaleString()} credits
+        </span>
+        <span className="text-sm font-medium text-base-content/60 tabular-nums">
+          (${totalUsd.toFixed(2)} · {CREDITS_PER_USD.toLocaleString()} cr = $1)
+        </span>
       </div>
 
       <div ref={containerRef} className="w-full h-32 min-w-0">
         {eventsQuery.isLoading ? null : chartData.length === 0 ? (
           <div className="flex h-full items-center justify-center">
             <span className="text-sm text-base-content/40">
-              No usage recorded yet
+              No credit usage recorded in the last 30 days
             </span>
           </div>
         ) : chartWidth > 0 ? (
@@ -99,11 +121,11 @@ export function BillingUsageChart() {
               minTickGap={40}
             />
             <YAxis
-              tickFormatter={formatUsdAxis}
+              tickFormatter={formatCreditsAxis}
               tick={{ fontSize: 10, fill: "var(--trend-axis-color)" }}
               tickLine={false}
               axisLine={false}
-              width={44}
+              width={48}
             />
             <Tooltip
               content={<UsageTooltip />}
@@ -116,7 +138,7 @@ export function BillingUsageChart() {
               dataKey="credits"
               fill="var(--color-primary)"
               radius={[2, 2, 0, 0]}
-              maxBarSize={12}
+              maxBarSize={14}
             />
           </BarChart>
         ) : null}
@@ -132,32 +154,31 @@ function UsageTooltip({
 }: {
   active?: boolean;
   payload?: Array<{ value: number }>;
-  label?: number;
+  label?: string;
 }) {
-  if (!active || !payload?.length || label == null) return null;
+  if (!active || !payload?.length || !label) return null;
+  const credits = payload[0].value;
+  const usd = creditsToUsd(credits);
 
   return (
     <div className="rounded-md border border-base-300 bg-base-100 px-3 py-2 shadow-sm">
-      <p className="text-xs text-base-content/60">
-        {new Date(label).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-        })}
-      </p>
+      <p className="text-xs text-base-content/60">{formatShortDate(label)}</p>
       <p className="text-sm font-medium tabular-nums">
-        ${payload[0].value.toFixed(2)}
+        {credits.toLocaleString()} credits (${usd.toFixed(3)})
       </p>
     </div>
   );
 }
 
-function formatShortDate(timestamp: number) {
-  return new Date(timestamp).toLocaleDateString("en-US", {
+function formatShortDate(dateValue: string) {
+  return new Date(`${dateValue}T00:00:00Z`).toLocaleDateString("en-US", {
     month: "short",
     day: "numeric",
+    timeZone: "UTC",
   });
 }
 
-function formatUsdAxis(value: number) {
-  return `$${value % 1 === 0 ? value : value.toFixed(2)}`;
+function formatCreditsAxis(value: number) {
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}k`;
+  return String(Math.round(value));
 }

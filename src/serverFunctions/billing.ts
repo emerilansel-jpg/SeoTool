@@ -10,10 +10,12 @@ import {
   getQuotaState,
   getPlanTier,
 } from "@/server/features/billing/services/QuotaService";
+import { CREDITS_PER_USD, creditsToUsd } from "@/shared/billing";
 import {
   getCreditBalance,
   grantMonthlyCredits,
 } from "@/server/billing/credits";
+import { listSettledCreditUsage } from "@/server/billing/credit-reservations";
 import { getDodoClient } from "@/server/billing/dodo-client";
 import { parseDodoSubscriptionRef } from "@/server/billing/dodo-fulfillment";
 import { QuotaRepository } from "@/server/features/billing/repositories/QuotaRepository";
@@ -38,34 +40,65 @@ export type BillingUsageEvent = {
   >;
 };
 
-/** Fetch usage events from the local DB (replaces Autumn events.list). */
+/** Fetch settled usage credit deductions from usage_credit_reservations. */
 export const getBillingUsageEvents = createServerFn({ method: "POST" })
   .middleware([requireAuthenticatedContext])
   .validator(billingUsageRangeSchema)
-  .handler(async ({ data: _data, context }): Promise<BillingUsageEvent[]> => {
+  .handler(async ({ data, context }): Promise<BillingUsageEvent[]> => {
     if (!(await isHostedServerAuthMode())) {
       return [] as BillingUsageEvent[];
     }
 
-    // Read credit consumption from the usage_quota table.
-    // Monthly credits row tracks remaining balance; we reconstruct events
-    // from the balance history. For now, return the current balance state
-    // as a single event (sufficient for the billing UI chart).
-    const balance = await getCreditBalance(context.organizationId);
-    const events: BillingUsageEvent[] = [];
+    const rows = await listSettledCreditUsage(context.organizationId, {
+      startMs: data.start,
+      endMs: data.end,
+      limit: 500,
+    });
 
-    if (balance.totalRemaining > 0) {
-      events.push({
-        value: balance.totalRemaining,
-        properties: {
-          feature: "usage_credits",
-          monthly_remaining: balance.monthlyRemaining,
-          topup_remaining: balance.topupRemaining,
-        },
-      });
+    return rows.map((row) => ({
+      value: row.actualCredits,
+      properties: {
+        id: row.id,
+        creditFeature: row.creditFeature ?? undefined,
+        provider: row.provider,
+        billingMode: row.billingMode,
+        createdAt: row.timestamp,
+        usd: row.usd,
+      },
+    }));
+  });
+
+export const getCreditBalanceSummary = createServerFn({ method: "POST" })
+  .middleware([requireAuthenticatedContext])
+  .handler(async ({ context }) => {
+    if (!(await isHostedServerAuthMode())) {
+      return {
+        monthlyRemaining: 0,
+        topupRemaining: 0,
+        totalRemaining: 0,
+        totalUsd: 0,
+        creditsPerUsd: CREDITS_PER_USD,
+        planTier: "agency" as const,
+      };
     }
 
-    return events;
+    const [balance, tier, isAdmin] = await Promise.all([
+      getCreditBalance(context.organizationId),
+      getPlanTier(context.organizationId),
+      isPlatformAdmin({
+        userId: context.userId,
+        userEmail: context.userEmail,
+      }),
+    ]);
+
+    return {
+      monthlyRemaining: balance.monthlyRemaining,
+      topupRemaining: balance.topupRemaining,
+      totalRemaining: balance.totalRemaining,
+      totalUsd: creditsToUsd(balance.totalRemaining),
+      creditsPerUsd: CREDITS_PER_USD,
+      planTier: isAdmin && tier === "free" ? ("agency" as const) : tier,
+    };
   });
 
 export const getQuotaStateSummary = createServerFn({ method: "POST" })

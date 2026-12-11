@@ -13,6 +13,7 @@ import {
   Settings,
   X,
 } from "lucide-react";
+import { SidebarCreditBalance } from "@/client/components/SidebarCreditBalance";
 import {
   connectNavGroup,
   adminNavGroup,
@@ -294,6 +295,10 @@ function SidebarFooter({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <div className="shrink-0 border-t border-base-300 px-2 py-2 pb-safe space-y-1">
+      {isHostedMode && email ? (
+        <SidebarCreditBalance onNavigate={onNavigate} />
+      ) : null}
+
       {isHostedMode ? (
         <button
           type="button"
