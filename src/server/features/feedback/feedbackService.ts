@@ -59,7 +59,7 @@ export interface SubmitFeedbackContext {
 export async function submitFeedback(input: {
   data: SubmitFeedbackInput;
   context: SubmitFeedbackContext;
-}): Promise<{ displayNumber: number; email: string }> {
+}): Promise<{ displayNumber: number; email: string; receiptSent: boolean }> {
   const nowMs = Date.now();
   const rateKey = input.context.clientIp ?? input.data.email;
   if (!checkFeedbackRateLimit(`${rateKey}:${input.data.email}`, nowMs)) {
@@ -99,25 +99,32 @@ export async function submitFeedback(input: {
   };
   await FeedbackRepository.insert(row);
 
-  // Best-effort owner & reporter confirmation emails; never block submission.
-  void sendFeedbackOwnerEmail({
-    reportId: row.id,
-    displayNumber,
-    type: input.data.type,
-    title: row.title,
-    description: row.description,
-    reporterEmail: row.email,
-    pageUrl: row.pageUrl,
-  }).catch(() => undefined);
+  // Best-effort owner alert and reporter email receipt; never fail submission.
+  const [, confirmOutcome] = await Promise.allSettled([
+    sendFeedbackOwnerEmail({
+      reportId: row.id,
+      displayNumber,
+      type: input.data.type,
+      title: row.title,
+      description: row.description,
+      reporterEmail: row.email,
+      pageUrl: row.pageUrl,
+    }),
+    sendFeedbackConfirmEmail({
+      email: row.email,
+      displayNumber,
+      type: input.data.type,
+      title: row.title,
+      description: row.description,
+      pageUrl: row.pageUrl,
+      submittedAt: row.createdAt,
+    }),
+  ]);
 
-  void sendFeedbackConfirmEmail({
-    email: row.email,
-    displayNumber,
-    type: input.data.type,
-    title: row.title,
-  }).catch(() => undefined);
+  const receiptSent =
+    confirmOutcome.status === "fulfilled" && confirmOutcome.value;
 
-  return { displayNumber, email: row.email };
+  return { displayNumber, email: row.email, receiptSent };
 }
 
 export interface ResolvedEmailOutcome {

@@ -56,6 +56,7 @@ export async function handleFeedbackApiRequest(
         received: true,
         displayNumber: result.displayNumber,
         email: result.email,
+        receiptSent: result.receiptSent,
       },
       200,
     );

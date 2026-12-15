@@ -8,6 +8,16 @@ function getOptionalEnv(name: string) {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+function formatReceiptTimestamp(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso;
+  return `${new Intl.DateTimeFormat("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "UTC",
+  }).format(parsed)} UTC`;
+}
+
 function getAppUrl(): string {
   const authUrl = getOptionalEnv("BETTER_AUTH_URL");
   return authUrl || "https://seotool.im";
@@ -47,8 +57,9 @@ async function sendLoopsTransactional(input: {
       }),
     });
     if (!response.ok) {
+      const detail = (await response.text().catch(() => "")).slice(0, 200);
       console.error(
-        `[feedback-email] Loops responded ${response.status} for ${input.templateIdEnv}`,
+        `[feedback-email] Loops responded ${response.status} for ${input.templateIdEnv}${detail ? `: ${detail}` : ""}`,
       );
       return false;
     }
@@ -64,6 +75,9 @@ export function sendFeedbackConfirmEmail(input: {
   displayNumber: number;
   type: "bug" | "feature";
   title: string;
+  description: string;
+  pageUrl: string | null;
+  submittedAt: string;
 }): Promise<boolean> {
   return sendLoopsTransactional({
     templateIdEnv: "LOOPS_TRANSACTIONAL_FEEDBACK_CONFIRM_ID",
@@ -72,6 +86,12 @@ export function sendFeedbackConfirmEmail(input: {
       reportNumber: `#${input.displayNumber}`,
       reportType: input.type === "bug" ? "bug report" : "feature request",
       reportTitle: input.title,
+      reportDescription: input.description,
+      reporterEmail: input.email,
+      pageUrl: input.pageUrl || "unknown page",
+      submittedAt: formatReceiptTimestamp(input.submittedAt),
+      appVersion: APP_VERSION,
+      appUrl: getAppUrl(),
     },
   });
 }

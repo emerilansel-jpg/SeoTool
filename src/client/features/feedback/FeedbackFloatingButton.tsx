@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Bug, Lightbulb, Loader2, X } from "lucide-react";
+import { Bug, CheckCircle2, Lightbulb, Loader2, X } from "lucide-react";
 import { z } from "zod";
 import { APP_VERSION } from "@/shared/appVersion";
 
 const feedbackResponseSchema = z.object({
   displayNumber: z.number().nullable().optional(),
   email: z.string().optional(),
+  receiptSent: z.boolean().optional(),
   error: z.string().optional(),
 });
 
@@ -77,6 +78,7 @@ function FeedbackModal({
   const [success, setSuccess] = useState<{
     displayNumber: number;
     email: string;
+    receiptSent: boolean;
   } | null>(null);
 
   function onScreenshotChange(file: File | undefined) {
@@ -133,7 +135,7 @@ function FeedbackModal({
       const parsed = feedbackResponseSchema.safeParse(await response.json());
       const body = parsed.success
         ? parsed.data
-        : { displayNumber: null, email: null, error: null };
+        : { displayNumber: null, email: null, receiptSent: false, error: null };
       if (!response.ok || typeof body.displayNumber !== "number") {
         setError(body.error ?? "Could not send the report. Please try again.");
         return;
@@ -141,6 +143,7 @@ function FeedbackModal({
       setSuccess({
         displayNumber: body.displayNumber,
         email: body.email ?? email,
+        receiptSent: body.receiptSent === true,
       });
     } catch {
       setError("Network problem. Check your connection and try sending again.");
@@ -169,25 +172,7 @@ function FeedbackModal({
         className="w-full max-w-lg rounded-t-2xl border border-base-300 bg-base-100 p-5 shadow-2xl sm:rounded-2xl"
       >
         {success ? (
-          <div className="space-y-4 py-6 text-center">
-            <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-success/15 text-3xl">
-              🎉
-            </div>
-            <h3 className="text-lg font-bold">Thanks! We got your report</h3>
-            <p className="text-sm text-base-content/70">
-              We got your report{" "}
-              <strong className="font-mono">#{success.displayNumber}</strong>.{" "}
-              We'll email you at <strong>{success.email}</strong> when it's
-              fixed.
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={onClose}
-            >
-              Done
-            </button>
-          </div>
+          <FeedbackReceiptSuccess success={success} onClose={onClose} />
         ) : (
           <>
             <div className="flex items-center justify-between pb-2">
@@ -293,7 +278,8 @@ function FeedbackModal({
                     required
                   />
                   <p className="mt-1 text-[11px] text-base-content/50">
-                    We'll email you when this is fixed.
+                    We'll email you a receipt right away and notify you when
+                    this is resolved.
                   </p>
                 </div>
 
@@ -360,6 +346,53 @@ function FeedbackModal({
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function FeedbackReceiptSuccess({
+  success,
+  onClose,
+}: {
+  success: { displayNumber: number; email: string; receiptSent: boolean };
+  onClose: () => void;
+}) {
+  return (
+    <div className="space-y-4 py-6 text-center">
+      <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-success/15 text-3xl">
+        🎉
+      </div>
+      <h3 className="text-lg font-bold">Thanks! We got your report</h3>
+      {success.receiptSent ? (
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1 text-xs font-medium text-success">
+          <CheckCircle2 className="size-3.5" />
+          Email receipt sent
+        </div>
+      ) : null}
+      <p className="text-sm text-base-content/70">
+        {success.receiptSent ? (
+          <>
+            We logged your report{" "}
+            <strong className="font-mono">#{success.displayNumber}</strong> and
+            sent an email receipt to <strong>{success.email}</strong>.
+            We&apos;ll email you there again as soon as it&apos;s resolved.
+          </>
+        ) : (
+          <>
+            We logged your report{" "}
+            <strong className="font-mono">#{success.displayNumber}</strong>.
+            We&apos;ll email you at <strong>{success.email}</strong> when
+            it&apos;s resolved.
+          </>
+        )}
+      </p>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm"
+        onClick={onClose}
+      >
+        Done
+      </button>
     </div>
   );
 }

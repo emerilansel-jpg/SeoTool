@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const workerEnv = vi.hoisted(() => ({
   LOOPS_API_KEY: "test-loops-key",
   LOOPS_TRANSACTIONAL_FEEDBACK_OWNER_ID: "tmpl_owner_123",
+  LOOPS_TRANSACTIONAL_FEEDBACK_CONFIRM_ID: "tmpl_confirm_123",
   ADMIN_NOTIFICATION_EMAIL: "n311311@gmail.com, emerilansel@gmail.com",
   BETTER_AUTH_URL: "https://seotool.im",
 }));
@@ -13,6 +14,7 @@ vi.mock("cloudflare:workers", () => ({
 
 import {
   parseNotificationEmails,
+  sendFeedbackConfirmEmail,
   sendFeedbackOwnerEmail,
 } from "./feedbackEmails";
 
@@ -79,6 +81,40 @@ describe("sendFeedbackOwnerEmail", () => {
     expect(payloads[1]).toMatchObject({
       transactionalId: "tmpl_owner_123",
       email: "emerilansel@gmail.com",
+    });
+  });
+
+  it("sends a feedback receipt email to the reporter with full submission details", async () => {
+    const sent = await sendFeedbackConfirmEmail({
+      email: "reporter@example.com",
+      displayNumber: 43,
+      type: "feature",
+      title: "Export audit PDF",
+      description: "Allow exporting the full audit report as PDF.",
+      pageUrl: "https://seotool.im/p/proj-1/audit",
+      submittedAt: "2026-12-15T16:30:00.000Z",
+    });
+
+    expect(sent).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const [, init] = fetchMock.mock.calls[0];
+    const rawBody = typeof init?.body === "string" ? init.body : "{}";
+    const payload: unknown = JSON.parse(rawBody);
+
+    expect(payload).toMatchObject({
+      transactionalId: "tmpl_confirm_123",
+      email: "reporter@example.com",
+      dataVariables: {
+        reportNumber: "#43",
+        reportType: "feature request",
+        reportTitle: "Export audit PDF",
+        reportDescription: "Allow exporting the full audit report as PDF.",
+        reporterEmail: "reporter@example.com",
+        pageUrl: "https://seotool.im/p/proj-1/audit",
+        submittedAt: "Dec 15, 2026, 4:30 PM UTC",
+        appUrl: "https://seotool.im",
+      },
     });
   });
 });

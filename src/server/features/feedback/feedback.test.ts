@@ -37,12 +37,23 @@ import { FeedbackRepository } from "./feedbackRepository";
 
 // Owner, confirmation, and resolved emails are external; tests observe calls.
 const emailCalls: string[] = [];
-const emailState = { resolvedShouldFail: false };
+const emailState = { resolvedShouldFail: false, confirmShouldFail: false };
 vi.mock("@/server/email/feedbackEmails", () => ({
-  sendFeedbackConfirmEmail: vi.fn(async (input: { displayNumber: number }) => {
-    emailCalls.push(`confirm:${input.displayNumber}`);
-    return true;
-  }),
+  sendFeedbackConfirmEmail: vi.fn(
+    async (input: {
+      displayNumber: number;
+      description?: string;
+      submittedAt?: string;
+    }) => {
+      if (emailState.confirmShouldFail) return false;
+      emailCalls.push(
+        input.description && input.submittedAt
+          ? `confirm:${input.displayNumber}:receipt`
+          : `confirm:${input.displayNumber}`,
+      );
+      return true;
+    },
+  ),
   sendFeedbackOwnerEmail: vi.fn(
     async (input: { description?: string; reportId?: string }) => {
       emailCalls.push(
@@ -74,6 +85,7 @@ describe("feedback service", () => {
     await client().execute("DELETE FROM feedback");
     emailCalls.length = 0;
     emailState.resolvedShouldFail = false;
+    emailState.confirmShouldFail = false;
     resetFeedbackRateLimit("ip:tester@x.com");
   });
 
@@ -95,13 +107,31 @@ describe("feedback service", () => {
     });
 
     expect(first.displayNumber).toBe(1);
+    expect(first.receiptSent).toBe(true);
     expect(second.displayNumber).toBe(2);
+    expect(second.receiptSent).toBe(true);
     expect(emailCalls).toEqual([
       "owner:with-desc",
-      "confirm:1",
+      "confirm:1:receipt",
       "owner:with-desc",
-      "confirm:2",
+      "confirm:2:receipt",
     ]);
+  });
+
+  it("returns receiptSent false without blocking submission when receipt delivery fails", async () => {
+    emailState.confirmShouldFail = true;
+    const saved = await submitFeedback({
+      data: validInput,
+      context: { userId: "user-2", clientIp: "5.6.7.8" },
+    });
+
+    expect(saved).toEqual({
+      displayNumber: 1,
+      email: "tester@x.com",
+      receiptSent: false,
+    });
+    const stored = await FeedbackRepository.list({ page: 1, pageSize: 10 });
+    expect(stored.items).toHaveLength(1);
   });
 
   it("rate limits to 5 reports per hour per ip+email", async () => {
