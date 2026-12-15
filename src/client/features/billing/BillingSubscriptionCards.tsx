@@ -14,6 +14,9 @@ type BillingSubscriptionCardsProps = {
   currentPrice: number;
   hasAccess: boolean;
   canManageAllAccess: boolean;
+  isPromoTrial?: boolean;
+  promoEndsAt?: string | null;
+  hasBillingPortal?: boolean;
   isPortalLoading: boolean;
   isCancelPending: boolean;
   referral: ReferralSummary | null | undefined;
@@ -87,6 +90,9 @@ export function BillingSubscriptionCards({
   currentPrice,
   hasAccess,
   canManageAllAccess,
+  isPromoTrial = false,
+  promoEndsAt = null,
+  hasBillingPortal = true,
   isPortalLoading,
   isCancelPending,
   referral,
@@ -94,6 +100,15 @@ export function BillingSubscriptionCards({
   onCancelMembership,
 }: BillingSubscriptionCardsProps) {
   const isFreePlan = planTier === "free";
+  const displayPrice = isPromoTrial && !isFreePlan ? 0 : currentPrice;
+  const badgeLabel = hasAccess
+    ? "All Access"
+    : canManageAllAccess
+      ? "All Access · action needed"
+      : isPromoTrial && !isFreePlan
+        ? `${PLAN_TIER_LABELS[planTier]} · Promo`
+        : PLAN_TIER_LABELS[planTier];
+
   return (
     <div className="grid gap-5 md:grid-cols-2">
       <div className="flex flex-col justify-between rounded-lg border border-primary/50 bg-primary/5 p-4 gap-4 ring-1 ring-primary/30">
@@ -101,19 +116,21 @@ export function BillingSubscriptionCards({
           <div className="flex items-center justify-between">
             <span className="font-medium">Current Plan</span>
             <span className="badge border-none bg-base-100 font-medium">
-              {hasAccess
-                ? "All Access"
-                : canManageAllAccess
-                  ? "All Access · action needed"
-                  : PLAN_TIER_LABELS[planTier]}
+              {badgeLabel}
             </span>
           </div>
           <div className="mt-3 text-2xl font-semibold tabular-nums">
-            ${currentPrice.toFixed(2)}{" "}
+            ${displayPrice.toFixed(2)}{" "}
             <span className="text-sm font-normal text-base-content/50">
-              / month
+              {isPromoTrial && !isFreePlan ? "/ first month" : "/ month"}
             </span>
           </div>
+          {isPromoTrial && !isFreePlan && promoEndsAt ? (
+            <p className="mt-1 text-xs text-base-content/60">
+              Free first-month promo ends{" "}
+              {new Date(promoEndsAt).toLocaleDateString()}
+            </p>
+          ) : null}
         </div>
 
         <div className="space-y-2">
@@ -132,7 +149,7 @@ export function BillingSubscriptionCards({
                 Cancel All Access
               </button>
             </div>
-          ) : isFreePlan ? (
+          ) : isFreePlan || !hasBillingPortal ? (
             <Link
               to="/subscribe"
               search={{ upgrade: true }}

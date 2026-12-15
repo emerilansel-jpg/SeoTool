@@ -8,7 +8,13 @@ export function hasPaymentStateAccess(
   now = new Date(),
 ) {
   const status = statusInput?.toLowerCase();
-  if (status === "active" || status === "trialing") return true;
+  if (status === "active") return true;
+  if (status === "trialing") {
+    if (!currentPeriodEnd) return true;
+    const periodEnd = new Date(currentPeriodEnd);
+    if (Number.isNaN(periodEnd.getTime())) return false;
+    return now.getTime() <= periodEnd.getTime();
+  }
   if ((status !== "past_due" && status !== "suspended") || !currentPeriodEnd) {
     return false;
   }

@@ -47,4 +47,27 @@ describe("hasSubscriptionAccess", () => {
       ),
     ).toBe(false);
   });
+
+  it("enforces currentPeriodEnd on trialing promo subscriptions", () => {
+    expect(
+      hasSubscriptionAccess(
+        {
+          planTier: "lite",
+          status: "trialing",
+          currentPeriodEnd: "2026-09-25T00:00:00.000Z",
+        },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      hasSubscriptionAccess(
+        {
+          planTier: "lite",
+          status: "trialing",
+          currentPeriodEnd: "2026-08-26T23:59:59.000Z",
+        },
+        now,
+      ),
+    ).toBe(false);
+  });
 });

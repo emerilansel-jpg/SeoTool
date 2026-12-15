@@ -22,6 +22,7 @@ import {
   verifyDodoCheckout,
 } from "@/serverFunctions/dodo-checkout";
 import { MONTHLY_CREDIT_PACKS, type MonthlyPlanTier } from "@/shared/billing";
+import { CouponRedeemCard } from "@/client/features/billing/CouponRedeemCard";
 import { APPSUMO_TIERS } from "@/shared/pricing-definitions";
 
 type Search = {
@@ -512,6 +513,17 @@ function SubscribePage() {
               </button>
             </div>
           </section>
+
+          <CouponRedeemCard
+            onRedeemed={(result) => {
+              if (result.planTier) {
+                void navigate({
+                  to: search.redirect ?? "/projects",
+                  replace: true,
+                });
+              }
+            }}
+          />
 
           <section className="card border border-base-200 bg-base-200/40">
             <div className="card-body p-5">

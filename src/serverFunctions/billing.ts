@@ -109,9 +109,10 @@ export const getQuotaStateSummary = createServerFn({ method: "POST" })
       userEmail: context.userEmail,
     });
 
-    const [tier, quotas] = await Promise.all([
+    const [tier, quotas, sub] = await Promise.all([
       getPlanTier(context.organizationId),
       getQuotaState(context.organizationId),
+      QuotaRepository.getSubscription(context.organizationId),
     ]);
 
     if (isAdmin) {
@@ -126,11 +127,23 @@ export const getQuotaStateSummary = createServerFn({ method: "POST" })
         } catch (e) {
           console.warn("Failed to auto-upgrade admin subscription row:", e);
         }
-        return { planTier: "agency" as const, quotas };
+        return {
+          planTier: "agency" as const,
+          quotas,
+          subscriptionStatus: "active",
+          currentPeriodEnd: null as string | null,
+          hasBillingPortal: Boolean(sub?.paypalSubscriptionId),
+        };
       }
     }
 
-    return { planTier: tier, quotas };
+    return {
+      planTier: tier,
+      quotas,
+      subscriptionStatus: sub?.status ?? "active",
+      currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+      hasBillingPortal: Boolean(sub?.paypalSubscriptionId),
+    };
   });
 
 /** Open the customer billing portal (Dodo or PayPal) for subscription management. */

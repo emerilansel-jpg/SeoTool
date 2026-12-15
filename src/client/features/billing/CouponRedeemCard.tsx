@@ -5,8 +5,19 @@ import { Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { invalidateCreditQueries } from "@/client/features/billing/billing-query-keys";
 import { redeemCoupon } from "@/serverFunctions/coupons";
+import { PLAN_TIER_LABELS, type PlanTier } from "@/shared/plans";
 
-export function CouponRedeemCard({ onRedeemed }: { onRedeemed?: () => void }) {
+type RedeemResult = {
+  credits: number;
+  planTier: Exclude<PlanTier, "free"> | null;
+  planDurationDays: number | null;
+};
+
+export function CouponRedeemCard({
+  onRedeemed,
+}: {
+  onRedeemed?: (result: RedeemResult) => void;
+}) {
   const redeem = useServerFn(redeemCoupon);
   const queryClient = useQueryClient();
   const [code, setCode] = useState("");
@@ -14,12 +25,34 @@ export function CouponRedeemCard({ onRedeemed }: { onRedeemed?: () => void }) {
   const redeemMutation = useMutation({
     mutationFn: () => redeem({ data: { code } }),
     onSuccess: (result) => {
-      toast.success(
-        `Coupon redeemed! ${result.credits.toLocaleString()} credits added to your workspace.`,
-      );
+      if (result.planTier) {
+        const planLabel = PLAN_TIER_LABELS[result.planTier];
+        const durationLabel = result.planDurationDays
+          ? ` for ${result.planDurationDays} days`
+          : "";
+        toast.success(
+          `Coupon redeemed! ${planLabel} plan activated${durationLabel} + ${result.credits.toLocaleString()} credits added.`,
+        );
+      } else {
+        toast.success(
+          `Coupon redeemed! ${result.credits.toLocaleString()} credits added to your workspace.`,
+        );
+      }
       setCode("");
       invalidateCreditQueries(queryClient);
-      onRedeemed?.();
+      void queryClient.invalidateQueries({
+        queryKey: ["billing", "plan-tier"],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["billing", "quota-summary"],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["quotaState"] });
+      void queryClient.invalidateQueries({ queryKey: ["membership-status"] });
+      onRedeemed?.({
+        credits: result.credits,
+        planTier: result.planTier,
+        planDurationDays: result.planDurationDays,
+      });
     },
     onError: (error: Error) =>
       toast.error(error.message || "Coupon could not be redeemed."),
@@ -32,7 +65,7 @@ export function CouponRedeemCard({ onRedeemed }: { onRedeemed?: () => void }) {
         <span className="text-sm font-medium">Have a coupon code?</span>
       </div>
       <p className="mt-1 text-xs text-base-content/60">
-        Redeem a code to add permanent credits to this workspace.
+        Redeem a promo or credit code for credits and plan access.
       </p>
       <div className="join mt-3 w-full">
         <input
@@ -44,7 +77,7 @@ export function CouponRedeemCard({ onRedeemed }: { onRedeemed?: () => void }) {
               redeemMutation.mutate();
             }
           }}
-          placeholder="SEO-XXXXXXXXXX"
+          placeholder="BUILDER20"
           aria-label="Coupon code"
           className="input input-bordered input-sm join-item w-full font-mono"
         />

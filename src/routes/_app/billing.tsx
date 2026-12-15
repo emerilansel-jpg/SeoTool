@@ -262,6 +262,12 @@ function BillingPage() {
         currentPrice={currentPrice}
         hasAccess={membershipQuery.data?.hasAccess ?? false}
         canManageAllAccess={canManageAllAccess}
+        isPromoTrial={
+          quotaQuery.data?.subscriptionStatus === "trialing" &&
+          planTier !== "free"
+        }
+        promoEndsAt={quotaQuery.data?.currentPeriodEnd ?? null}
+        hasBillingPortal={quotaQuery.data?.hasBillingPortal ?? true}
         isPortalLoading={isPortalLoading}
         isCancelPending={cancelMembershipMutation.isPending}
         referral={referral}
@@ -306,7 +312,7 @@ function BillingPage() {
       {/* Credit top-up */}
       <div className="mt-10 flex flex-wrap items-center justify-between gap-4">
         <h2 className="text-lg font-semibold">Overage & Past Usage</h2>
-        <CouponRedeemCard />
+        <CouponRedeemCard onRedeemed={() => void quotaQuery.refetch()} />
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"

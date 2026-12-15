@@ -1,6 +1,10 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { usageQuota, subscription, member, user } from "@/db/schema";
+import {
+  PAYPAL_CREDITS_FEATURE_ID,
+  PAYPAL_TOPUP_CREDITS_FEATURE_ID,
+} from "@/shared/billing";
 import type { PlanTier, QuotaFeature } from "@/shared/plans";
 
 export type UsageQuotaRow = typeof usageQuota.$inferSelect;
@@ -217,6 +221,20 @@ export async function resetUsageQuotaForOrg(
     .where(eq(usageQuota.organizationId, organizationId));
 }
 
+/** Delete metered feature quota rows while preserving credit pool balances. */
+export async function resetFeatureQuotasForOrg(
+  organizationId: string,
+): Promise<void> {
+  await db
+    .delete(usageQuota)
+    .where(
+      and(
+        eq(usageQuota.organizationId, organizationId),
+        sql`${usageQuota.feature} NOT IN (${PAYPAL_CREDITS_FEATURE_ID}, ${PAYPAL_TOPUP_CREDITS_FEATURE_ID})`,
+      ),
+    );
+}
+
 export const QuotaRepository = {
   getSubscription,
   getPlanTier,
@@ -228,4 +246,5 @@ export const QuotaRepository = {
   incrementUsageQuota,
   peekUsageQuota,
   resetUsageQuotaForOrg,
+  resetFeatureQuotasForOrg,
 };

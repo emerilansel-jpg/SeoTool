@@ -52,6 +52,8 @@ describe("coupon repository", () => {
         redeemed_count integer DEFAULT 0 NOT NULL,
         expires_at text,
         note text,
+        plan_tier text,
+        plan_duration_days integer,
         is_active integer DEFAULT true NOT NULL,
         created_by text,
         created_at text DEFAULT (current_timestamp) NOT NULL
@@ -103,7 +105,13 @@ describe("coupon repository", () => {
       nowIso: "2026-11-21T00:00:00.000Z",
       redemptionId: "r1",
     });
-    expect(first).toEqual({ ok: true, couponId: "c1", credits: 100000 });
+    expect(first).toEqual({
+      ok: true,
+      couponId: "c1",
+      credits: 100000,
+      planTier: null,
+      planDurationDays: null,
+    });
 
     const second = await CouponRepository.redeem({
       code: "SEO-TESTCODE1",
@@ -205,5 +213,33 @@ describe("coupon repository", () => {
         redemptionId: "r3",
       }),
     ).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("returns plan grant metadata when configured on the coupon", async () => {
+    await CouponRepository.create({
+      id: "c5",
+      code: "BUILDER20",
+      credits: 7700,
+      planTier: "lite",
+      planDurationDays: 30,
+      maxRedemptions: 20,
+      expiresAt: null,
+      note: "Builder first-month promo",
+      createdBy: "admin",
+    });
+
+    const redeemed = await CouponRepository.redeem({
+      code: "BUILDER20",
+      organizationId: "org-1",
+      nowIso: "2026-12-15T16:00:00.000Z",
+      redemptionId: "r-builder-1",
+    });
+    expect(redeemed).toEqual({
+      ok: true,
+      couponId: "c5",
+      credits: 7700,
+      planTier: "lite",
+      planDurationDays: 30,
+    });
   });
 });

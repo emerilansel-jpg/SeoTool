@@ -533,6 +533,13 @@
       "when": 1795287701456,
       "tag": "0075_silky_wendell_rand",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "6",
+      "when": 1797352816248,
+      "tag": "0076_mature_rawhide_kid",
+      "breakpoints": true
     }
   ]
 }

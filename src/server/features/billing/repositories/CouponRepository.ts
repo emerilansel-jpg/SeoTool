@@ -12,7 +12,13 @@ export type CouponRedeemFailure =
   | "already_redeemed";
 
 export type CouponRedeemResult =
-  | { ok: true; couponId: string; credits: number }
+  | {
+      ok: true;
+      couponId: string;
+      credits: number;
+      planTier: string | null;
+      planDurationDays: number | null;
+    }
   | { ok: false; reason: CouponRedeemFailure };
 
 /** Random, unambiguous coupon code (no 0/O/1/I). */
@@ -36,12 +42,27 @@ export const CouponRepository = {
     id: string;
     code: string;
     credits: number;
+    planTier?: string | null;
+    planDurationDays?: number | null;
     maxRedemptions: number | null;
     expiresAt: string | null;
     note: string | null;
     createdBy: string;
   }): Promise<CouponCodeRow> {
-    const [row] = await db.insert(couponCodes).values(input).returning();
+    const [row] = await db
+      .insert(couponCodes)
+      .values({
+        id: input.id,
+        code: input.code,
+        credits: input.credits,
+        planTier: input.planTier ?? null,
+        planDurationDays: input.planDurationDays ?? null,
+        maxRedemptions: input.maxRedemptions,
+        expiresAt: input.expiresAt,
+        note: input.note,
+        createdBy: input.createdBy,
+      })
+      .returning();
     if (!row) throw new Error("Failed to create coupon code");
     return row;
   },
@@ -125,6 +146,8 @@ export const CouponRepository = {
       ok: true,
       couponId: coupon.id,
       credits: coupon.credits,
+      planTier: coupon.planTier ?? null,
+      planDurationDays: coupon.planDurationDays ?? null,
     };
   },
 };

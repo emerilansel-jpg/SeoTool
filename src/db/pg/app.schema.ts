@@ -536,6 +536,8 @@ export const couponCodes = pgTable(
     redeemedCount: integer("redeemed_count").notNull().default(0),
     expiresAt: text("expires_at"),
     note: text("note"),
+    planTier: text("plan_tier"),
+    planDurationDays: integer("plan_duration_days"),
     isActive: boolean("is_active").notNull().default(true),
     createdBy: text("created_by"),
     createdAt: text("created_at").notNull().default(isoNow),

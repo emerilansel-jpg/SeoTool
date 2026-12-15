@@ -14,7 +14,7 @@ import {
   normalizeCouponCode,
   CouponRepository,
 } from "@/server/features/billing/repositories/CouponRepository";
-import { addTopupCredits } from "@/server/billing/credits";
+import { CouponService } from "@/server/features/billing/services/CouponService";
 
 // ---------------------------------------------------------------------------
 // Admin side: create + list coupon codes
@@ -32,6 +32,10 @@ export const createAdminCoupon = createServerFn({ method: "POST" })
         id: crypto.randomUUID(),
         code,
         credits: data.credits,
+        planTier: data.planTier ?? null,
+        planDurationDays: data.planTier
+          ? (data.planDurationDays ?? null)
+          : null,
         maxRedemptions: data.maxRedemptions ?? null,
         expiresAt: data.expiresAt ?? null,
         note: data.note ?? null,
@@ -58,33 +62,16 @@ export const listAdminCoupons = createServerFn({ method: "GET" })
   });
 
 // ---------------------------------------------------------------------------
-// User side: redeem a coupon into the organization's topup credit pool
+// User side: redeem a coupon into the organization's balance / promo plan
 // ---------------------------------------------------------------------------
 
 export const redeemCoupon = createServerFn({ method: "POST" })
   .middleware([requireAuthenticatedContext])
   .validator(RedeemCouponSchema)
   .handler(async ({ data, context }) => {
-    const result = await CouponRepository.redeem({
-      code: normalizeCouponCode(data.code),
+    const result = await CouponService.redeemForOrganization({
+      code: data.code,
       organizationId: context.organizationId,
-      nowIso: new Date().toISOString(),
-      redemptionId: crypto.randomUUID(),
     });
-    if (!result.ok) {
-      const messages: Record<string, string> = {
-        not_found: "Coupon code not found.",
-        inactive: "This coupon is no longer active.",
-        expired: "This coupon has expired.",
-        exhausted: "This coupon has run out of redemptions.",
-        already_redeemed: "Your workspace has already redeemed this coupon.",
-      };
-      throw new AppError(
-        "VALIDATION_ERROR",
-        messages[result.reason] ?? "Coupon could not be redeemed.",
-      );
-    }
-
-    await addTopupCredits(context.organizationId, result.credits);
-    return { ok: true as const, credits: result.credits };
+    return { ok: true as const, ...result };
   });

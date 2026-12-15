@@ -557,6 +557,8 @@ export const couponCodes = sqliteTable(
     redeemedCount: integer("redeemed_count").notNull().default(0),
     expiresAt: text("expires_at"),
     note: text("note"),
+    planTier: text("plan_tier"),
+    planDurationDays: integer("plan_duration_days"),
     isActive: integer("is_active", { mode: "boolean" }).notNull().default(true),
     createdBy: text("created_by"),
     createdAt: text("created_at")
