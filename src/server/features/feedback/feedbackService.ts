@@ -101,9 +101,11 @@ export async function submitFeedback(input: {
 
   // Best-effort owner & reporter confirmation emails; never block submission.
   void sendFeedbackOwnerEmail({
+    reportId: row.id,
     displayNumber,
     type: input.data.type,
     title: row.title,
+    description: row.description,
     reporterEmail: row.email,
     pageUrl: row.pageUrl,
   }).catch(() => undefined);

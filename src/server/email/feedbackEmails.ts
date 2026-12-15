@@ -95,30 +95,65 @@ export function sendFeedbackResolvedEmail(input: {
   });
 }
 
-/** Notify the owner about a newly submitted report (best-effort). */
-export function sendFeedbackOwnerEmail(input: {
+export function parseNotificationEmails(
+  raw: string | null | undefined,
+): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const emails: string[] = [];
+  for (const part of raw.split(/[\s,;]+/)) {
+    const normalized = part.trim().toLowerCase();
+    if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      emails.push(normalized);
+    }
+  }
+  return emails;
+}
+
+/** Notify configured admin emails about a newly submitted report (best-effort). */
+export async function sendFeedbackOwnerEmail(input: {
+  reportId: string;
   displayNumber: number;
   type: "bug" | "feature";
   title: string;
+  description: string;
   reporterEmail: string;
   pageUrl: string | null;
 }): Promise<boolean> {
-  const ownerEmail = getOptionalEnv("ADMIN_NOTIFICATION_EMAIL");
-  if (!ownerEmail) {
+  const recipients = parseNotificationEmails(
+    getOptionalEnv("ADMIN_NOTIFICATION_EMAIL"),
+  );
+  if (recipients.length === 0) {
     console.warn(
       "[feedback-email] ADMIN_NOTIFICATION_EMAIL not set; owner notification skipped",
     );
-    return Promise.resolve(false);
+    return false;
   }
-  return sendLoopsTransactional({
-    templateIdEnv: "LOOPS_TRANSACTIONAL_FEEDBACK_OWNER_ID",
-    email: ownerEmail,
-    dataVariables: {
-      reportNumber: `#${input.displayNumber}`,
-      reportType: input.type,
-      reportTitle: input.title,
-      reporterEmail: input.reporterEmail,
-      pageUrl: input.pageUrl || "unknown page",
-    },
-  });
+
+  const appUrl = getAppUrl();
+  const dataVariables: Record<string, string> = {
+    reportNumber: `#${input.displayNumber}`,
+    reportType: input.type === "bug" ? "bug report" : "feature request",
+    reportTitle: input.title,
+    reportDescription: input.description,
+    reporterEmail: input.reporterEmail,
+    pageUrl: input.pageUrl || "unknown page",
+    reportUrl: `${appUrl}/admin/feedback/${input.reportId}`,
+    appVersion: APP_VERSION,
+  };
+
+  const outcomes = await Promise.all(
+    recipients.map((email) =>
+      sendLoopsTransactional({
+        templateIdEnv: "LOOPS_TRANSACTIONAL_FEEDBACK_OWNER_ID",
+        email,
+        dataVariables,
+      }),
+    ),
+  );
+  return outcomes.some(Boolean);
 }

@@ -43,10 +43,14 @@ vi.mock("@/server/email/feedbackEmails", () => ({
     emailCalls.push(`confirm:${input.displayNumber}`);
     return true;
   }),
-  sendFeedbackOwnerEmail: vi.fn(async () => {
-    emailCalls.push("owner");
-    return true;
-  }),
+  sendFeedbackOwnerEmail: vi.fn(
+    async (input: { description?: string; reportId?: string }) => {
+      emailCalls.push(
+        input.description && input.reportId ? "owner:with-desc" : "owner",
+      );
+      return true;
+    },
+  ),
   sendFeedbackResolvedEmail: vi.fn(async (input: { displayNumber: number }) => {
     if (emailState.resolvedShouldFail) return false;
     emailCalls.push(`resolved:${input.displayNumber}`);
@@ -92,7 +96,12 @@ describe("feedback service", () => {
 
     expect(first.displayNumber).toBe(1);
     expect(second.displayNumber).toBe(2);
-    expect(emailCalls).toEqual(["owner", "confirm:1", "owner", "confirm:2"]);
+    expect(emailCalls).toEqual([
+      "owner:with-desc",
+      "confirm:1",
+      "owner:with-desc",
+      "confirm:2",
+    ]);
   });
 
   it("rate limits to 5 reports per hour per ip+email", async () => {
