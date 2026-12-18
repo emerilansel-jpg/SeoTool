@@ -246,7 +246,7 @@ describe("meterDataforseoCall with split balances", () => {
     expect(reserveMock).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: "org_123",
-        credits: 32,
+        credits: 43,
         provider: "dataforseo",
         billingMode: "standard",
       }),
@@ -345,14 +345,14 @@ describe("meterDataforseoCall with split balances", () => {
     ).rejects.toMatchObject({ code: "INSUFFICIENT_CREDITS" });
 
     expect(reserveMock).toHaveBeenCalledWith(
-      expect.objectContaining({ credits: 32 }),
+      expect.objectContaining({ credits: 43 }),
     );
     expect(fetchBacklinksSummary).not.toHaveBeenCalled();
   });
 
   it("dispatches only the request that wins a concurrent reservation", async () => {
     setupHostedMode();
-    mockBalances(32, 0);
+    mockBalances(43, 0);
     mockDataforseoResult(RAW_COST);
     let claims = 0;
     reserveMock.mockImplementation(() => {
@@ -360,8 +360,8 @@ describe("meterDataforseoCall with split balances", () => {
       return claims === 1
         ? Promise.resolve({
             id: "reservation-1",
-            reservedCredits: 32,
-            monthlyReserved: 32,
+            reservedCredits: 43,
+            monthlyReserved: 43,
             topupReserved: 0,
             status: "reserved",
           })

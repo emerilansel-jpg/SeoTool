@@ -54,10 +54,10 @@ describe("DataForSEO cost ceilings", () => {
         request: { depth: 100 },
         billingMode: "standard",
       }),
-    ).toBe(26);
+    ).toBe(35);
   });
 
-  it("reserves the 30% Standard charge and 10% BYOK fee", () => {
+  it("reserves the 1.75x Standard charge and 10% BYOK fee", () => {
     const standard = estimateDataforseoReservationCredits({
       profile: "backlinks-summary",
       request: {},
@@ -69,7 +69,7 @@ describe("DataForSEO cost ceilings", () => {
       billingMode: "byok",
     });
 
-    expect(standard).toBe(32);
+    expect(standard).toBe(43);
     expect(byok).toBe(3);
   });
 

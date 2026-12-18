@@ -1,4 +1,5 @@
 import type { KeywordIntent, MonthlySearch } from "@/types/keywords";
+import { SEO_DATA_BYOK_FEE_MULTIPLIER, SEO_DATA_COST_MARKUP } from "./billing";
 
 export type KeywordResearchProMode = "basic" | "full";
 export type KeywordResearchProBillingMode = "standard" | "byok";
@@ -369,7 +370,10 @@ export function estimateKeywordResearchProCost(
   const backlinkBulkCalls = mode === "full" ? 4 * 0.0205 : 0.0205;
   const raw =
     keywordOverview + pageOneSerps + allintitleSerps + backlinkBulkCalls;
-  const seoToolCharge = billingMode === "standard" ? raw * 1.3 : raw * 0.1;
+  const seoToolCharge =
+    billingMode === "standard"
+      ? raw * SEO_DATA_COST_MARKUP
+      : raw * SEO_DATA_BYOK_FEE_MULTIPLIER;
   const totalOutlay =
     billingMode === "standard" ? seoToolCharge : raw + seoToolCharge;
   return {

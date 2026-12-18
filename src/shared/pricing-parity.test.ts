@@ -5,6 +5,7 @@ import {
   CREDITS_PER_USD,
   MONTHLY_CREDIT_GRANTS,
   MONTHLY_CREDIT_PACKS,
+  SEO_DATA_COST_MARKUP,
 } from "./billing";
 import {
   APPSUMO_TIERS,
@@ -20,9 +21,13 @@ describe("Pricing and Credits Parity Guard", () => {
     expect(MICRO_RETAINER.priceUsd).toBe(1);
   });
 
-  it("ensures every monthly credit pack gives at least 1,000 credits/dollar with volume bonuses", () => {
+  it("ensures every monthly credit pack maintains at least 30% gross margin", () => {
     for (const pack of MONTHLY_CREDIT_PACKS) {
       expect(pack.credits).toBeGreaterThanOrEqual(pack.priceUsd * 1000);
+      const maxApiCostUsd =
+        pack.credits / (CREDITS_PER_USD * SEO_DATA_COST_MARKUP);
+      const grossMargin = (pack.priceUsd - maxApiCostUsd) / pack.priceUsd;
+      expect(grossMargin).toBeGreaterThanOrEqual(0.3);
     }
   });
 

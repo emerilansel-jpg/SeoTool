@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { SEO_DATA_BYOK_FEE_MULTIPLIER, SEO_DATA_COST_MARKUP } from "./billing";
 import {
   calculateContentScore,
   calculateKgr,
@@ -111,8 +112,17 @@ describe("Keyword Research Pro SEO scoring", () => {
     const basic = estimateKeywordResearchProCost(10, "basic", "standard");
     const full = estimateKeywordResearchProCost(10, "full", "byok");
     expect(basic.raw).toBeCloseTo(0.0201 + 0.02 + 0.1 + 0.0205, 5);
-    expect(basic.seoToolCharge).toBeCloseTo(basic.raw * 1.3, 5);
-    expect(full.seoToolCharge).toBeCloseTo(full.raw * 0.1, 5);
-    expect(full.totalOutlay).toBeCloseTo(full.raw * 1.1, 5);
+    expect(basic.seoToolCharge).toBeCloseTo(
+      basic.raw * SEO_DATA_COST_MARKUP,
+      5,
+    );
+    expect(full.seoToolCharge).toBeCloseTo(
+      full.raw * SEO_DATA_BYOK_FEE_MULTIPLIER,
+      5,
+    );
+    expect(full.totalOutlay).toBeCloseTo(
+      full.raw * (1 + SEO_DATA_BYOK_FEE_MULTIPLIER),
+      5,
+    );
   });
 });
